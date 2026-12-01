@@ -12,6 +12,10 @@ export async function register() {
   const films = () => void advanceAllAi().catch((e) => console.warn("[aivideo] tick failed:", (e as Error).message));
   setTimeout(films, 90_000);
   setInterval(films, 5 * 60_000).unref?.();
+  // Finished takes (pauses cut, captions, effects) nobody has open: copied into storage every minute.
+  const { advanceAllReels } = await import("@/lib/reel/server");
+  const reels = () => void advanceAllReels().catch((e) => console.warn("[reel] tick failed:", (e as Error).message));
+  setInterval(reels, 60_000).unref?.();
 
   if (process.env.RECORD_DAY_REMINDERS === "off") return;
   const { runRecordDayReminders } = await import("@/lib/notify/server");

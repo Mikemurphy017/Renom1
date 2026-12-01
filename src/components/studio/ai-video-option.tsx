@@ -14,7 +14,7 @@ import { cn, fmtDuration } from "@/lib/utils";
 /**
  * The Record step's other way to make the video: the advisor's AI twin says
  * this video's script, in their voice. When it's done, "Use this video" makes
- * it the take, and it goes on to Edit and Post like a recording.
+ * it the take, and it's finished (captions) and goes on to Review and Post like a recording.
  */
 
 export interface AiVideoJob {
@@ -147,7 +147,7 @@ export function AiVideoOption({ video, script, onUse, using }: { video: Video; s
               {j.status === "ready" && <Button className="rounded-full" onClick={() => onUse(j)} disabled={using}>{using ? <LoaderCircle className="animate-spin" /> : <Check />} Use this video</Button>}
               {j.status === "failed" && <Button variant="outline" className="rounded-full" onClick={make} disabled={busy}><RefreshCw /> Try again</Button>}
             </div>
-            {j.status === "ready" && <p className="mt-2 text-[12px] text-muted-foreground">It goes on to Edit for captions, then Post.</p>}
+            {j.status === "ready" && <p className="mt-2 text-[12px] text-muted-foreground">Captions are added for you, then it’s ready to review and post.</p>}
           </div>
         </div>
       ))}

@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Download, Film, Scissors, Smartphone, Square } from "lucide-react";
+import { ArrowRight, Download, Smartphone, Square, Video as VideoIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/page";
 import { cn, fmtDuration } from "@/lib/utils";
-import { useStore } from "@/lib/store";
+import { useStore, voiceProfileOf } from "@/lib/store";
+import { usePipeline } from "@/lib/video/client";
+import { scriptFromTranscript } from "@/lib/video/from-transcript";
 import { useDraft } from "@/lib/drafts";
 import { composeCaption } from "@/lib/compose";
 import { bookingUrlFor } from "@/lib/booking";
@@ -15,6 +17,8 @@ import { useCoverIntro } from "../use-cover-intro";
 import type { PlatformCopy } from "@/lib/ai/content";
 import type { PlatformId, Video } from "@/lib/types";
 import { PhonePreview } from "../phone-preview";
+import { FinishOptions, FinishProgress } from "../finish-panel";
+import { useReelFollow } from "@/lib/reel/client";
 import type { StepProps } from "../studio-view";
 
 export const fileSlug = (title: string) => title.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 60) || "video";
@@ -32,20 +36,33 @@ export function feedCaption(copies: PlatformCopy[], profile: Parameters<typeof c
 }
 
 export function ReviewStep({ video, complete }: StepProps) {
-  const { profile } = useStore();
+  const { profile, updateVideo } = useStore();
+  const stageText = useReelFollow(video, updateVideo);
+  // A finished video brought in without a script: its transcript becomes the title, outline and script.
+  const analysis = usePipeline(video.id, "analyze");
+  const reading = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const r = analysis?.phase === "done" ? analysis.result : undefined;
+    if (!r || video.source !== "upload" || video.script || reading.current === r.jobId || r.transcript.length < 3) return;
+    reading.current = r.jobId;
+    void scriptFromTranscript(r, voiceProfileOf(profile), video.format).then((patch) => updateVideo(video.id, patch));
+  }, [analysis, video.source, video.script, video.id, video.format, profile, updateVideo]);
   const [copies] = useDraft<PlatformCopy[]>(video.id, "desc.copies", []);
   // Re-rendered after picking a cover: put the cover back at the start.
   const intro = useCoverIntro(video);
   const out = video.output;
   const [view, setView] = React.useState<"phone" | "full">(out?.aspect === "16:9" ? "full" : "phone");
+  // Being finished (pauses cut, captions, effects), or it didn't work: the progress, or a way to try again.
+  if (video.reel?.status === "working" || (video.reel?.status === "failed" && !out)) return <FinishProgress video={video} stageText={stageText} />;
   if (!out) {
+    if (video.take) return <FinishProgress video={video} stageText={stageText} />;
     return (
       <div className="py-16">
         <EmptyState
-          icon={Film}
-          title="Nothing rendered yet"
-          description="Finish the edit and your final video shows up here to watch and download."
-          action={<Button asChild className="rounded-full"><Link href={`/studio/${video.id}/edit`}><Scissors /> Go to Edit</Link></Button>}
+          icon={VideoIcon}
+          title="Record a take first"
+          description="Once you’ve recorded, it’s finished for you (pauses cut, captions added) and shows up here."
+          action={<Button asChild className="rounded-full"><Link href={`/studio/${video.id}/record`}><VideoIcon /> Go to Record</Link></Button>}
         />
       </div>
     );
@@ -57,7 +74,7 @@ export function ReviewStep({ video, complete }: StepProps) {
     <div className="mx-auto max-w-[1100px] space-y-8 pb-16">
       <div className="text-center">
         <h1 className="font-serif text-[34px] leading-tight tracking-tight sm:text-[40px]">Watch it once.</h1>
-        <p className="mt-2 text-[15px] text-muted-foreground">This is the exact file that goes out: your cuts, captions and titles, with the audio cleaned up.</p>
+        <p className="mt-2 text-[15px] text-muted-foreground">This is the exact file that goes out, finished for you: pauses cut and captions added.</p>
       </div>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -116,9 +133,7 @@ export function ReviewStep({ video, complete }: StepProps) {
           <Button className="w-full rounded-full" size="lg" onClick={() => complete()}>
             Looks good <ArrowRight />
           </Button>
-          <Button variant="ghost" className="w-full rounded-full" asChild>
-            <Link href={`/studio/${video.id}/edit`}><ArrowLeft /> Make changes</Link>
-          </Button>
+          <FinishOptions video={video} />
         </div>
       </div>
     </div>

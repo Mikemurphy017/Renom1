@@ -1,5 +1,6 @@
 "use client";
 
+import { finishTake } from "@/lib/reel/client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpToLine, Minimize2, Settings2, Camera, CameraOff, Check, Clapperboard, Download, Keyboard, ListVideo, LoaderCircle, Minus, Pause, Play, Plus, RotateCcw, Sparkles, Upload, UserRound, Video as VideoIcon } from "lucide-react";
@@ -23,10 +24,8 @@ import { micKind, soundAdvice, type SoundCheck } from "@/lib/media/use-capture";
 import { nearestQuality, QUALITY_OPTIONS, recordSize, useCapture, videoBitrate, type CaptureQuality, type QualityId } from "@/lib/media/use-capture";
 import { clearTake, getTake, saveTake, takeExtension } from "@/lib/media/takes";
 import { readVideoMeta, videoType } from "@/lib/media/video-file";
-import { peekDraft } from "@/lib/drafts";
-import { analyzeTake, persistTake, resetPipeline } from "@/lib/video/client";
-import { defaultOverlays } from "@/lib/video/edit-model";
-import { ACCEPTED_VIDEO_TYPES, DEFAULT_EDIT, MAX_UPLOAD_LABEL, MAX_UPLOAD_MB, type OverlayOptions } from "@/lib/video/types";
+import { persistTake, resetPipeline } from "@/lib/video/client";
+import { ACCEPTED_VIDEO_TYPES, MAX_UPLOAD_LABEL, MAX_UPLOAD_MB } from "@/lib/video/types";
 import { StepSection, FieldLabel } from "../step-layout";
 import { PrompterSettingsPanel, PrompterShortcuts, Teleprompter, usePrompterSettings, WPM_STEP, type TeleprompterHandle } from "../teleprompter";
 import type { StepProps } from "../studio-view";
@@ -57,7 +56,7 @@ function MicMeter({ level, live, clippedAt }: { level: number; live: boolean; cl
 
 export function RecordStep({ video, complete }: StepProps) {
   const router = useRouter();
-  const { videos, updateVideo, profile } = useStore();
+  const { videos, updateVideo } = useStore();
   const queueCandidates = React.useMemo(() => {
     const others = videos.filter((v) => v.id !== video.id && v.status !== "published" && (["record", "descriptions"].includes(v.stage) || v.compliance === "changes_requested"));
     return [video, ...others];
@@ -202,35 +201,25 @@ export function RecordStep({ video, complete }: StepProps) {
     setPlaying(true);
   };
 
-  // Upload the take and start the AI edit; Edit shows the progress, so move on right away.
+  // Save the take and finish it automatically (pauses cut, captions); Review shows the progress, so move on right away.
   const sendToAiEdit = () => {
     const take = getTake(active.id) ?? active.take;
     setDoneOpen(false);
-    if (take) {
-      const target = active;
-      analyzeTake(target.id, take, {
-        aspect: take.height > take.width ? "9:16" : "16:9",
-        edit: DEFAULT_EDIT,
-        overlays: peekDraft<OverlayOptions>(target.id, "edit.overlays") ?? defaultOverlays(profile, target.format),
-        script: scriptText(target),
-      })
-        .then((r) => updateVideo(target.id, { analysisJobId: r.jobId }))
-        .catch((e) => toast.error("AI Edit couldn’t process this take", { description: (e as Error).message }));
-    }
-    // In a recording session, the next script goes on the teleprompter; Edit comes after the last one.
+    if (take) void finishTake(active, take, updateVideo, active.reel?.options);
+    // In a recording session, the next script goes on the teleprompter.
     const next = queueCandidates.find((v) => v.id !== active.id && queued.includes(v.id) && v.stage === "record" && !getTake(v.id) && !v.take);
     if (next) {
-      updateVideo(active.id, { stage: "edit" });
-      toast.success("Sent to AI Edit", { description: `Next up: ${next.title}` });
+      updateVideo(active.id, { stage: "review" });
+      toast.success("Finishing your video", { description: `Next up: ${next.title}` });
       setActiveId(next.id);
       setOffset(0);
       return;
     }
     if (active.id === video.id) complete();
-    else { updateVideo(active.id, { stage: "edit" }); toast.success("Sent to AI Edit", { description: active.title }); router.push(`/studio/${active.id}/edit`); }
+    else { updateVideo(active.id, { stage: "review" }); toast.success("Finishing your video", { description: active.title }); router.push(`/studio/${active.id}/review`); }
   };
 
-  // A finished AI video becomes this video's take and goes on to Edit like a recording.
+  // A finished AI video becomes this video's take and is finished (captions) like a recording.
   const applyAiVideo = (job: AiVideoJob) => {
     if (!job.uploadId) return;
     const target = active;
@@ -249,20 +238,13 @@ export function RecordStep({ video, complete }: StepProps) {
     clearTake(target.id);
     resetPipeline(target.id);
     updateVideo(target.id, { take, analysisJobId: undefined, runtimeSec: Math.round(take.durationSec) || target.runtimeSec });
-    analyzeTake(target.id, take, {
-      aspect: tall ? "9:16" : "16:9",
-      edit: DEFAULT_EDIT,
-      overlays: peekDraft<OverlayOptions>(target.id, "edit.overlays") ?? defaultOverlays(profile, target.format),
-      // What's actually spoken in it, a sentence a line.
-      script: job.script.split(/(?<=[.!?])\s+/).filter(Boolean),
-    })
-      .then((r) => updateVideo(target.id, { analysisJobId: r.jobId }))
-      .catch((e) => toast.error("AI Edit couldn’t process this video", { description: (e as Error).message }));
-    toast.success("Sent to AI Edit", { description: "Captions and the rest are added there." });
+    // Captions and the rest are added automatically, then it's ready in Review.
+    void finishTake(target, take, updateVideo, target.reel?.options);
+    toast.success("Finishing your AI video", { description: "Captions are added, then it’s ready to review." });
     if (target.id === video.id) complete();
     else {
-      updateVideo(target.id, { stage: "edit" });
-      router.push(`/studio/${target.id}/edit`);
+      updateVideo(target.id, { stage: "review" });
+      router.push(`/studio/${target.id}/review`);
     }
   };
 
@@ -689,8 +671,8 @@ export function RecordStep({ video, complete }: StepProps) {
               className="cursor-pointer rounded-lg border border-primary bg-brass-soft/50 p-4 text-left transition-colors hover:bg-brass-soft"
             >
               <Sparkles className="size-5 text-primary" />
-              <div className="mt-3 text-[14px] font-semibold">Send to AI Edit</div>
-              <div className="mt-1 text-[12px] text-muted-foreground">Ready in ~2 minutes. Dead air and retakes removed, captions burned in.</div>
+              <div className="mt-3 text-[14px] font-semibold">Finish my video</div>
+              <div className="mt-1 text-[12px] text-muted-foreground">Done for you in a few minutes: pauses cut and captions added. Nothing to edit.</div>
               <div className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-primary"><Check className="size-3" /> Recommended for short-form</div>
             </button>
             <button

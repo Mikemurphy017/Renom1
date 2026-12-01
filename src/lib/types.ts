@@ -81,6 +81,8 @@ export interface Video {
   posts?: PostRecord[];
   /** The recorded take, saved to platform storage. */
   take?: StoredTake;
+  /** The automatic finish (pauses cut, captions, effects): its job and how far it is. Its result becomes `output`. */
+  reel?: { jobId: string; status: "working" | "ready" | "failed"; stage?: string; error?: string; options: ReelOptions; startedAt: string };
   /** Last finished AI Edit analysis, so the transcript survives a reload. */
   analysisJobId?: string;
   /** The edit's storyboard (scene by scene, planned before rendering) and its approval. The render needs it approved. */
@@ -93,6 +95,14 @@ export interface Video {
   /** Start the video on its cover, so it's the first thing people (and the networks) see. On unless set to false. */
   coverIntro?: boolean;
   teamPost?: { id: string; status: "submitted" | "in_buffer" | "scheduled" | "posted" | "returned" | "cancelled"; at?: string; note?: string };
+}
+
+/** How a take is finished automatically (see lib/reel). */
+export interface ReelOptions {
+  captionsStyle: "clean" | "bold" | "pill" | "grey" | "none";
+  trimPauses: boolean;
+  /** Placed automatically from the words: "pop-word", "lean-in", "slow-push", "spotlight", "grade:warm" (cool, pop, bw, moody). */
+  effects: string[];
 }
 
 export interface RenderedVideo {

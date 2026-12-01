@@ -109,8 +109,8 @@ export function ShareKit({ video, platforms, copies, tagline }: { video: Video; 
           ) : (
             <>
               <h3 className="mt-1 font-serif text-xl">Not rendered yet</h3>
-              <p className="mt-1 text-[13px] text-muted-foreground">Finish the edit to get a downloadable MP4.</p>
-              <Button asChild variant="outline" className="mt-4 rounded-full"><Link href={`/studio/${video.id}/edit`}>Go to Edit</Link></Button>
+              <p className="mt-1 text-[13px] text-muted-foreground">Once your take is finished (pauses cut, captions added), the MP4 is here to download.</p>
+              <Button asChild variant="outline" className="mt-4 rounded-full"><Link href={`/studio/${video.id}/review`}>Go to Review</Link></Button>
             </>
           )}
         </div>

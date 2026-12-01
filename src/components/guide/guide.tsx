@@ -53,7 +53,7 @@ export function GettingStarted() {
     { id: "plan", title: "Set your goal and plan the month", body: "Choose how many videos go out each week; Renom lines up a topic for every slot and keeps you on pace.", done: !!profile.goals && plan.length > 0, href: "/plan?goals=1", cta: "Plan my month" },
     { id: "video", title: "Start your first video", body: "Pick an idea; Renom writes the script in your voice. Or upload a video you’ve already made.", done: videos.length > 0, action: openNewVideo, cta: "Start a video" },
     { id: "record", title: "Record it", body: "Read from the teleprompter in your browser. Run the 5-second sound check first.", done: videos.some((v) => v.take), href: videos[0] ? `/studio/${videos[0].id}/record` : undefined, cta: "Go to Record" },
-    { id: "edit", title: "Finish your first edit", body: "The AI cuts the pauses, adds captions and cleans up your sound. You pick the look.", done: videos.some((v) => v.output), href: videos.find((v) => v.take) ? `/studio/${videos.find((v) => v.take)!.id}/edit` : undefined, cta: "Go to Edit" },
+    { id: "edit", title: "Watch your first finished video", body: "Once you record, the pauses are cut and captions added for you. Just watch it once.", done: videos.some((v) => v.output), href: videos.find((v) => v.take) ? `/studio/${videos.find((v) => v.take)!.id}/review` : undefined, cta: "Go to Review" },
     { id: "buffer", title: "Connect your channels", body: "Link your Buffer once to post to LinkedIn, Instagram, YouTube and more from Renom.", done: !!status?.connected, href: "/settings#publishing", cta: "Connect" },
     { id: "post", title: "Post your first video", body: "Captions for every platform, your disclosure added automatically.", done: videos.some((v) => v.status === "published" || v.status === "scheduled"), href: videos.find((v) => v.output) ? `/studio/${videos.find((v) => v.output)!.id}/post` : undefined, cta: "Go to Post" },
   ];
@@ -122,7 +122,7 @@ const TIPS: Partial<Record<StageId, { title: string; body: string }>> = {
   script: { title: "Four writers, four versions", body: "Each version takes a different approach. Pick the one that sounds most like you, then ask for changes in plain words." },
   record: { title: "Look at the line, not the words", body: "Use “Close to camera” to put the script right under your webcam, and run the 5-second sound check before your first take." },
   edit: { title: "The AI did the first pass", body: "Pauses and retakes are already cut. Trim anything else in the transcript, pick a look, then render." },
-  review: { title: "Watch it once", body: "This is the finished video. If something’s off, go back to Edit; nothing is posted until you say so." },
+  review: { title: "Watch it once", body: "Your take is finished for you: pauses cut, captions added. Want a different caption style or an effect? Change it beside the video. Nothing is posted until you say so." },
   post: { title: "Captions for every platform", body: "Pick a version for each network. Your disclosure and booking link are added automatically." },
 };
 

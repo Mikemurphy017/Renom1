@@ -1,0 +1,80 @@
+"use client";
+
+import * as React from "react";
+import { toast } from "sonner";
+import { persistTake } from "@/lib/video/client";
+import type { Take } from "@/lib/media/takes";
+import type { ReelOptions, RenderedVideo, StoredTake, Video } from "@/lib/types";
+
+/**
+ * The automatic finish, from the browser: save the take, start the job, and
+ * follow it until the finished video is the video's output. No Edit step.
+ */
+
+export const DEFAULT_REEL: ReelOptions = { captionsStyle: "clean", trimPauses: true, effects: [] };
+
+export interface ReelView {
+  id: string;
+  status: "working" | "ready" | "failed";
+  stage?: string;
+  stageText: string;
+  error?: string;
+  skipped?: boolean;
+  options: ReelOptions;
+  output?: { id: string; url: string; durationSec: number; sizeBytes?: number; width?: number; height?: number };
+}
+
+type Update = (id: string, patch: Partial<Video>) => void;
+
+/** Saves the take if needed and starts finishing it. The video moves to Review, which shows the progress. */
+export async function finishTake(video: Pick<Video, "id">, take: Take | StoredTake, update: Update, options: ReelOptions = DEFAULT_REEL): Promise<void> {
+  update(video.id, { reel: { jobId: "", status: "working", stage: take && "sourceId" in take ? "queued" : "uploading", options, startedAt: new Date().toISOString() }, output: undefined });
+  try {
+    const stored: StoredTake = "sourceId" in take ? take : await persistTake(video.id, take);
+    if (!("sourceId" in take)) update(video.id, { take: stored });
+    const r = await fetch("/api/reel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId: video.id, sourceId: stored.sourceId, options }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.ok) throw new Error(j?.error ?? "Couldn’t start finishing the video.");
+    applyReel(video.id, j.job as ReelView, update, stored);
+  } catch (e) {
+    update(video.id, { reel: { jobId: "", status: "failed", error: (e as Error).message, options, startedAt: new Date().toISOString() } });
+    toast.error("Couldn’t finish the video", { description: (e as Error).message });
+  }
+}
+
+/** Mirrors a job onto the video: its status, and when ready, the finished file as the output. */
+export function applyReel(videoId: string, job: ReelView, update: Update, take?: Pick<StoredTake, "width" | "height">) {
+  const reel = { jobId: job.id, status: job.status, stage: job.stage, error: job.error, options: job.options, startedAt: new Date().toISOString() };
+  if (job.status !== "ready" || !job.output) return update(videoId, { reel });
+  const o = job.output;
+  const tall = (o.height ?? take?.height ?? 1920) >= (o.width ?? take?.width ?? 1080);
+  const output: RenderedVideo = { id: o.id, url: o.url, durationSec: o.durationSec, sizeBytes: o.sizeBytes, aspect: tall ? "9:16" : "16:9", renderedAt: new Date().toISOString() };
+  update(videoId, { reel, output, runtimeSec: Math.round(o.durationSec) || undefined });
+}
+
+/** Follows a working job (every few seconds while it's open). */
+export function useReelFollow(video: Video, update: Update) {
+  const id = video.reel?.status === "working" ? video.reel.jobId : "";
+  const [stageText, setStageText] = React.useState<string>("");
+  React.useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    const tick = async () => {
+      const j = await fetch(`/api/reel/${id}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+      if (!alive || !j?.ok) return;
+      const job = j.job as ReelView;
+      setStageText(job.stageText);
+      if (job.status === "ready") toast.success("Your video is ready", { description: job.skipped ? undefined : "Pauses cut and captions added." });
+      if (job.status === "failed") toast.error("The video couldn’t be finished", { description: job.error });
+      if (job.status !== "working" || job.stage !== video.reel?.stage) applyReel(video.id, job, update, video.take);
+    };
+    void tick();
+    const t = window.setInterval(tick, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  return stageText;
+}

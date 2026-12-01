@@ -47,6 +47,11 @@ export function StudioView({ id, step }: { id: string; step: StageId }) {
   const video = getVideo(id);
   const removeVideos = useDeleteVideos();
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  // There's no Edit step: only clip-cutting (a long video, or clips cut from it) still uses that page.
+  const toReview = !!video && step === "edit" && (!!video.reel || video.stage !== "edit");
+  React.useEffect(() => {
+    if (toReview) router.replace(`/studio/${id}/review`);
+  }, [toReview, id, router]);
 
   if (!video) {
     return (
@@ -56,12 +61,15 @@ export function StudioView({ id, step }: { id: string; step: StageId }) {
     );
   }
 
+  if (toReview) return null;
+
   const Step = STEP_COMPONENTS[step];
   const blocked = deleteBlocker(video);
   const locked = stageIndex(step) > stageIndex(video.stage);
 
   const complete = (patch?: Partial<Video>, target?: StageId) => {
-    const next = target ? STAGES[stageIndex(target)] : STAGES[stageIndex(step) + 1];
+    // Clips are still cut on the edit page; from there they go to Review.
+    const next = target ? STAGES[stageIndex(target)] : step === "edit" ? STAGES[stageIndex("review")] : STAGES[stageIndex(step) + 1];
     const newStage = next && stageIndex(next.id) > stageIndex(video.stage) ? next.id : video.stage;
     updateVideo(video.id, { ...patch, stage: newStage });
     if (next) router.push(`/studio/${video.id}/${next.id}`);

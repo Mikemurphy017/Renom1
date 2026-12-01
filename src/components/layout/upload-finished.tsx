@@ -12,6 +12,7 @@ import { readVideoMeta, videoType } from "@/lib/media/video-file";
 import { analyzeTake, getPipeline, resetPipeline } from "@/lib/video/client";
 import { defaultOverlays } from "@/lib/video/edit-model";
 import { ACCEPTED_VIDEO_TYPES, DEFAULT_EDIT, MAX_UPLOAD_LABEL, MAX_UPLOAD_MB } from "@/lib/video/types";
+import { DEFAULT_REEL, finishTake } from "@/lib/reel/client";
 
 /**
  * A video the advisor already made: skip Idea and Script, go straight to the
@@ -38,7 +39,7 @@ export function useUploadFinished() {
       const vertical = meta ? meta.height > meta.width : true;
       const format = vertical ? "short" : "long";
       const name = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-      const v = addVideo({ title: name ? name.charAt(0).toUpperCase() + name.slice(1) : "Uploaded video", format, stage: "edit", source: "upload", runtimeSec: meta?.durationSec || 60 });
+      const v = addVideo({ title: name ? name.charAt(0).toUpperCase() + name.slice(1) : "Uploaded video", format, stage: opts.clips ? "edit" : "review", source: "upload", runtimeSec: meta?.durationSec || 60, ...(opts.clips ? {} : { reel: { jobId: "", status: "working" as const, stage: "uploading", options: DEFAULT_REEL, startedAt: new Date().toISOString() } }) });
       // Brought in to be cut into clips: Edit finds them as soon as the recording has been read.
       if (opts.clips) seedDraft(v.id, "edit.clips.open", true);
       saveTake(v.id, {
@@ -60,6 +61,8 @@ export function useUploadFinished() {
         if (st?.sourceId && !saved) {
           saved = true;
           updateVideo(v.id, { take: stored(st.sourceId) });
+          // Not for clipping: finish it automatically (pauses, captions) while its words are read for the posts.
+          if (!opts.clips) void finishTake(v, stored(st.sourceId), updateVideo, DEFAULT_REEL);
         }
         if (!st || st.phase === "done" || st.phase === "error" || saved) clearInterval(watch);
       }, 500);
@@ -68,12 +71,15 @@ export function useUploadFinished() {
           clearInterval(watch);
           const sourceId = getPipeline(v.id, "analyze")?.sourceId;
           updateVideo(v.id, { analysisJobId: r.jobId, ...(sourceId && !saved ? { take: stored(sourceId) } : {}) });
+          if (sourceId && !saved && !opts.clips) void finishTake(v, stored(sourceId), updateVideo, DEFAULT_REEL);
         })
         .catch((e) => {
           clearInterval(watch);
-          toast.error("AI Edit couldn’t process this video", { description: (e as Error).message });
+          if (opts.clips) toast.error("Couldn’t read this video", { description: (e as Error).message });
+          // Never saved: say so on Review instead of waiting forever.
+          else if (!saved) updateVideo(v.id, { reel: { jobId: "", status: "failed", error: `The upload didn’t go through: ${(e as Error).message}`, options: DEFAULT_REEL, startedAt: new Date().toISOString() } });
         });
-      router.push(`/studio/${v.id}/edit`);
+      router.push(`/studio/${v.id}/${opts.clips ? "edit" : "review"}`);
       return true;
     },
     [addVideo, updateVideo, profile, router]
