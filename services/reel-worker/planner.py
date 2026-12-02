@@ -51,9 +51,15 @@ CATALOG: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "lineup": ("Numbered tiles fan out in an arc above the head", "text (3-5 tile names with |)", ("text",)),
     "halftone-paper": ("A cream paper page: the person cut out bottom-right, their words build at the top", "keywords (2-3 words with |)", ()),
     "moody": ("A colour grade over a stretch (use once for the whole video if at all)", "grade (moody|warm|cool|pop|bw)", ()),
+    # Renom's own, matched to the studio's reference reel:
+    "duo-words": ("Two lines of words behind the head in the top third, the second line in an accent colour", "text (2 short lines with |, 1-3 words each), font (bold|mono|serif), outline (true for outlined letters, e.g. the call to action)", ("text",)),
+    "info-card": ("A clean dark card drops into the top third behind the head: a small label, a title and up to three points", "label (1-2 words), title (up to 7 words), points (up to 3 with |, 2-5 words each)", ("title",)),
+    "question-bar": ("A chat bar in the top third types a client's question, then the send button lights up", "text (the question as a client would ask it, up to 14 words, from what the advisor says)", ("text",)),
+    "topic-chip": ("A small pill with an icon and a word pops in above the head: what this part is about", "text (1-2 words), icon (dollar|chart|house|shield|calendar|clock|idea|check|people)", ("text",)),
+    "slider-panel": ("A dark panel in the top third: 2-3 sliders glide to numbers the advisor says, counting up", "title (1-3 words), text (rows 'label::value' with |, values SAID in the video, e.g. 'Years::10|Tax bracket::12%'), max (the slider's full scale)", ("text",)),
 }
 CAMERA = {"lean-in", "slow-push", "spotlight", "locked-on"}
-OPTION_KEYS = {"tag", "pill", "text", "lines", "hl", "issue", "title", "ticks", "sub", "event", "chip", "item", "others", "from", "to", "zoom", "color", "font", "grade", "keywords", "x", "y"}
+OPTION_KEYS = {"label", "points", "icon", "accent", "outline", "max", "tag", "pill", "text", "lines", "hl", "issue", "title", "ticks", "sub", "event", "chip", "item", "others", "from", "to", "zoom", "color", "font", "grade", "keywords", "x", "y"}
 BANNED = re.compile(r"claude|anthropic|chatgpt|openai|gemini|instagram|tiktok|youtube|linkedin|followers?\b|views?\b|subscribe|guarantee|risk[- ]free|\beffects\b|reels?\b", re.I)
 
 SYSTEM = """You are a short-form video editor for financial advisors. You plan on-screen effects for one talking-head video, the way a skilled reel editor would, using only the effects listed. The advisor's credibility matters more than flash.
@@ -63,7 +69,7 @@ Rules:
 - Numbers: only ones they actually say. Never invent statistics, view counts, followers, returns or results.
 - Compliance: no promises or guarantees, no performance claims, no product, platform or company names, no mention of AI or editing tools.
 - House style (from the reference reel the studio chose): fast and polished. Something changes every 2.5 to 4 seconds; each effect lasts 1.2 to 2.5 seconds (a list or panel up to 4.5, halftone-paper up to 5), landing exactly on the spoken word. Nothing on screen stays the same for more than about 4 seconds. Never two big effects at the same time. The hook (first 1-2 seconds) gets a strong one, usually big words behind the head.
-- Favour words behind the head in the top third of the frame (pop-word, backdrop-word, huge-strike, crayon-write, led-sign, cover-star) and quick punch-ins (lean-in) between them; use panels (checklist, apple-toggles, tier-list, liquid-glass-graph) when they list steps or numbers; end on the call to action with a big word or headline.
+- Favour words behind the head in the top third of the frame (duo-words, pop-word, backdrop-word, huge-strike, crayon-write, cover-star) and quick punch-ins (lean-in) between them. When the advisor answers a question a client asks, open with question-bar. Use topic-chip when the topic shifts, info-card for a key idea with 2-3 points, slider-panel or liquid-glass-graph when they give numbers, checklist or apple-toggles for steps, tier-list for "the best option". End on the call to action with duo-words (outline true) or a headline.
 - Mix them up: don't repeat an effect more than twice. Lists of steps → checklist, todo or apple-toggles. A comparison or "the best" → tier-list. A myth or mistake → huge-strike or reject-stamp. A number they say → select-resize or liquid-glass-graph. A big statement → pop-word, red-collage, split-headline, cover-star or headline-box. Emphasis → lean-in.
 - Leave the last 1 second clear. Captions are added separately: don't plan them.
 - Keep text short and readable on a phone: words in ALL CAPS only where the effect is a big word.
@@ -125,6 +131,12 @@ def clean_plan(raw: dict, dur: float) -> tuple[list[dict], list[str], str | None
         if not ok or any(not d.get(k) for k in required if k not in ("sub", "event")):
             continue
         # Defaults that carry sample text are always overridden (blank if Claude gave none).
+        if fx == "topic-chip" and d.get("icon") not in ("dollar", "chart", "house", "shield", "calendar", "clock", "idea", "check", "people"):
+            d["icon"] = "dollar"
+        if fx == "duo-words" and d.get("font") not in (None, "bold", "mono", "serif"):
+            d["font"] = "bold"
+        if fx == "slider-panel" and not re.search(r"\d", d.get("text", "")):
+            continue
         if fx == "red-collage":
             d.setdefault("tag", " ")
         if fx == "split-headline":

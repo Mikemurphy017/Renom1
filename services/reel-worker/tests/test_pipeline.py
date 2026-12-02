@@ -88,5 +88,24 @@ class Planner(unittest.TestCase):
             self.assertLessEqual(d["end"], 16.0)
 
 
+class NewEffects(unittest.TestCase):
+    def test_renom_effects_are_planned_and_checked(self):
+        import planner
+        raw = {"effects": [
+            {"fx": "question-bar", "start": 0.2, "end": 2.6, "text": "How much should I convert to a Roth?"},
+            {"fx": "topic-chip", "start": 3.0, "end": 4.4, "text": "Taxes", "icon": "rocket"},
+            {"fx": "slider-panel", "start": 5.0, "end": 7.5, "title": "Your plan", "text": "Years::ten"},  # no number said: dropped
+            {"fx": "info-card", "start": 8.0, "end": 10.5, "label": "Tip", "title": "Convert a slice", "points": "Low brackets|Every year"},
+            {"fx": "duo-words", "start": 11.0, "end": 13.0, "text": "BOOK|A CALL", "font": "comic", "outline": "true"},
+        ]}
+        plan, _, _ = planner.clean_plan(raw, 16.0)
+        by = {d["fx"]: d for d in plan}
+        self.assertNotIn("slider-panel", by)
+        self.assertEqual(by["topic-chip"]["icon"], "dollar")
+        self.assertEqual(by["duo-words"]["font"], "bold")
+        self.assertIn("question-bar", by)
+        self.assertIn("info-card", by)
+
+
 if __name__ == "__main__":
     unittest.main()

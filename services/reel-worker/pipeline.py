@@ -29,7 +29,7 @@ GRADES = ("warm", "cool", "pop", "bw", "moody")
 # Effects an advisor can pick. Each is placed from the words on its own.
 AUTO_EFFECTS = ("pop-word", "lean-in", "slow-push", "spotlight", "grade")
 # Effects that may be given with explicit timing (API callers). Never logo-link.
-EXPLICIT_OK = {"pop-word", "lean-in", "slow-push", "spotlight", "moody", "backdrop-word", "tape-label", "headline-box", "led-sign", "huge-strike", "crayon-write", "reject-stamp", "countdown-flip", "select-resize"}
+EXPLICIT_OK = {"duo-words", "info-card", "question-bar", "topic-chip", "slider-panel", "pop-word", "lean-in", "slow-push", "spotlight", "moody", "backdrop-word", "tape-label", "headline-box", "led-sign", "huge-strike", "crayon-write", "reject-stamp", "countdown-flip", "select-resize"}
 DISABLED = {"logo-link", "logo", "logos", "link"}
 
 

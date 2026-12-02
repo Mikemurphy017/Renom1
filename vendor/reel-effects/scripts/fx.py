@@ -2494,6 +2494,190 @@ def fx_captions(c, e):
         place(c, im, c.W / 2, yc, sc)
 
 
+# ---------- Renom additions: effects matched to the studio's reference reel ----------
+def top_slot(c, h, overlap=0.12):
+    """Centre y for a panel in the top third, tucked behind the head (the hair covers its bottom edge)."""
+    return max(c.H * 0.06 + h / 2, c.fy - c.fw * 0.95 + h * overlap - h / 2)
+
+
+@effect('duo-words', 'two lines of words behind your head in the top third, the second in an accent colour')
+def fx_duo_words(c, e):
+    u = c.W / 1080
+    lines = [x.strip() for x in str(e.o.get('text', '')).split('|') if x.strip()][:2]
+    if not lines: return
+    kind = {'mono': 'mono', 'serif': 'didonei', 'bold': 'popx'}.get(str(e.o.get('font', 'bold')), 'popx')
+    cols = [rgb(e.o.get('color'), (255, 255, 255)), rgb(e.o.get('accent'), (200, 196, 120))]
+    outline = str(e.o.get('outline', '')).lower() in ('1', 'true', 'yes')
+    def mk():
+        if outline and kind != 'mono': kind_ = 'popx'
+        else: kind_ = kind
+        # One size for both lines: as big as fits the width and the room above the head (it may tuck a little behind it).
+        room = max(c.H * 0.1, head_top(e) - c.H * 0.035)
+        S = int(150 * u)
+        while S > 40 and (max(font(kind_, S).getlength(x) for x in lines) > 960 * u or len(lines) * S * 1.12 * 0.82 > room): S = int(S * 0.94)
+        out = []
+        for i, s_ in enumerate(lines):
+            if outline:
+                im = text_img(s_, S, kind_, fill=(0, 0, 0), stroke=max(3, int(S * 0.045)), stroke_fill=cols[i])
+                a = np.asarray(im).copy(); dark = (a[..., 0] < 40) & (a[..., 1] < 40) & (a[..., 2] < 40); a[dark, 3] = 0
+                im = Image.fromarray(a)
+            else:
+                im = text_img(s_, S, kind_, fill=cols[i], shadow=int(10 * u))
+            out.append(im)
+        return out
+    ims = cached(e, 'w', mk)
+    total = sum(im.height for im in ims) * 0.86
+    y = max(c.H * 0.03, head_top(e) - total * 0.85)
+    for i, im in enumerate(ims):
+        q = ease_out((c.lt - 0.1 * i) / 0.28); al = clamp((c.lt - 0.1 * i) / 0.12) * fade(c, e)
+        place(c, im, c.W / 2, y + im.height / 2 + (1 - q) * 30 * u, 1.0, 0, al, behind=True)
+        y += im.height * 0.86
+
+
+@effect('info-card', 'a clean card drops into the top third behind your head: a small label, a title and up to three points')
+def fx_info_card(c, e):
+    u = c.W / 1080; W = int(900 * u)
+    label = str(e.o.get('label', '')).strip(); title = str(e.o.get('title', e.o.get('text', ''))).strip()
+    pts = [x.strip() for x in str(e.o.get('points', '')).split('|') if x.strip()][:3]
+    if not title: return
+    acc = rgb(e.o.get('color'), (200, 82, 74))
+    def mk():
+        ft, fp, fl = font('uib', 54 * u), font('uim', 38 * u), font('ui7', 26 * u)
+        pad = 44 * u; y = pad
+        tl = []
+        words = title.split(); line = ''
+        for w in words:
+            if ft.getlength((line + ' ' + w).strip()) > W - 2 * pad and line: tl.append(line); line = w
+            else: line = (line + ' ' + w).strip()
+        if line: tl.append(line)
+        tl = tl[:2]
+        h = pad + (40 * u if label else 0) + len(tl) * 64 * u + (18 * u if pts else 0) + len(pts) * 56 * u + pad
+        im = rrect(W, h, 34 * u, (20, 20, 24, 232), outline=(255, 255, 255, 40), width=max(2, int(2 * u))); d = ImageDraw.Draw(im)
+        if label:
+            d.rounded_rectangle([pad, y, pad + fl.getlength(label.upper()) + 28 * u, y + 34 * u], 17 * u, fill=acc + (255,))
+            d.text((pad + 14 * u, y + 17 * u), label.upper(), font=fl, fill=(255, 255, 255, 255), anchor='lm'); y += 50 * u
+        for t in tl: d.text((pad, y), t, font=ft, fill=(255, 255, 255, 255)); y += 64 * u
+        if pts: y += 18 * u
+        for t in pts:
+            d.ellipse([pad, y + 17 * u, pad + 14 * u, y + 31 * u], fill=acc + (255,))
+            d.text((pad + 30 * u, y), t, font=fp, fill=(232, 232, 236, 255)); y += 56 * u
+        return shadowed(im, int(22 * u), int(12 * u), 130)
+    im = cached(e, 'card', mk)
+    q = ease_back(c.lt / 0.32); al = clamp(c.lt / 0.1) * fade(c, e)
+    place(c, im, c.W / 2, top_slot(c, im.height * 0.86) - (1 - q) * 60 * u, 0.94 + 0.06 * q, 0, al, behind=True)
+
+
+@effect('question-bar', 'a chat bar in the top third types a question, then the send button lights up')
+def fx_question_bar(c, e):
+    u = c.W / 1080; q_ = str(e.o.get('text', '')).strip()
+    if not q_: return
+    acc = rgb(e.o.get('color'), (200, 82, 74)); W = int(920 * u)
+    f = font('uim', 40 * u)
+    def wrap():
+        out, line = [], ''
+        for w in q_.split():
+            if f.getlength((line + ' ' + w).strip()) > W - 170 * u and line: out.append(line); line = w
+            else: line = (line + ' ' + w).strip()
+        if line: out.append(line)
+        return out[:3]
+    lines = cached(e, 'l', wrap)
+    n_chars = sum(len(x) for x in lines)
+    typed = int(clamp((c.lt - 0.2) / max(0.4, min(e.d * 0.6, n_chars * 0.035))) * n_chars)
+    h = int(54 * u * len(lines) + 60 * u)
+    im = rrect(W, h, 30 * u, (28, 28, 32, 238), outline=(255, 255, 255, 46), width=max(2, int(2 * u))); d = ImageDraw.Draw(im)
+    left = typed; y = 30 * u
+    for ln_ in lines:
+        part = ln_[:max(0, left)]; left -= len(ln_)
+        d.text((34 * u, y), part, font=f, fill=(240, 240, 244, 255))
+        if 0 <= left + len(ln_) - len(part) and len(part) < len(ln_) and (int(c.lt * 2.5) % 2 == 0):
+            cx_ = 34 * u + f.getlength(part) + 4 * u; d.rectangle([cx_, y + 6 * u, cx_ + 3 * u, y + 46 * u], fill=(240, 240, 244, 255))
+        y += 54 * u
+    done = typed >= n_chars; br = 34 * u; bx, by = W - 40 * u - br, h / 2
+    lit = clamp((c.lt - (0.2 + n_chars * 0.035)) / 0.15) if done else 0.0
+    col = tuple(int(a * lit + b * (1 - lit)) for a, b in zip(acc, (90, 90, 96))) + (255,)
+    d.ellipse([bx - br, by - br, bx + br, by + br], fill=col)
+    d.polygon([(bx, by - 14 * u), (bx - 12 * u, by + 2 * u), (bx + 12 * u, by + 2 * u)], fill=(255, 255, 255, 255)); d.rectangle([bx - 3 * u, by, bx + 3 * u, by + 14 * u], fill=(255, 255, 255, 255))
+    im = shadowed(im, int(18 * u), int(10 * u), 120)
+    q = ease_back(c.lt / 0.3); al = clamp(c.lt / 0.1) * fade(c, e)
+    place(c, im, c.W / 2, max(c.H * 0.06 + h / 2, top_slot(c, h, 0.0)) - (1 - q) * 40 * u, 0.96 + 0.04 * q, 0, al, guard=True)
+
+
+def chip_icon(kind, s, col):
+    """A simple line icon on a coloured circle, drawn in code (no third-party marks)."""
+    im = Image.new('RGBA', (s, s), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, s - 1, s - 1], fill=col + (255,)); w = max(2, s // 14); W_ = (255, 255, 255, 255); m = s * 0.28
+    if kind == 'chart':
+        for i, hh in enumerate((0.3, 0.5, 0.75)): x = m + i * (s - 2 * m) / 3; d.rectangle([x, s - m - (s - 2 * m) * hh, x + (s - 2 * m) / 4, s - m], fill=W_)
+    elif kind == 'house':
+        d.polygon([(s / 2, m), (s - m, s / 2), (m, s / 2)], fill=W_); d.rectangle([m * 1.3, s / 2, s - m * 1.3, s - m], fill=W_)
+    elif kind == 'shield':
+        d.polygon([(s / 2, m), (s - m, m * 1.35), (s - m * 1.1, s * 0.6), (s / 2, s - m * 0.9), (m * 1.1, s * 0.6), (m, m * 1.35)], fill=W_)
+    elif kind == 'calendar':
+        d.rounded_rectangle([m, m * 1.15, s - m, s - m], s // 16, outline=W_, width=w); d.rectangle([m, m * 1.15, s - m, m * 1.6], fill=W_)
+    elif kind == 'clock':
+        d.ellipse([m, m, s - m, s - m], outline=W_, width=w); d.line([(s / 2, s / 2), (s / 2, m * 1.5)], fill=W_, width=w); d.line([(s / 2, s / 2), (s - m * 1.6, s / 2)], fill=W_, width=w)
+    elif kind == 'idea':
+        d.ellipse([m * 1.1, m * 0.9, s - m * 1.1, s * 0.62], fill=W_); d.rectangle([s * 0.42, s * 0.6, s * 0.58, s - m], fill=W_)
+    elif kind == 'check':
+        d.line([(m, s / 2), (s * 0.44, s - m * 1.2), (s - m, m * 1.2)], fill=W_, width=w + 2)
+    elif kind == 'people':
+        d.ellipse([s * 0.38, m, s * 0.62, m + s * 0.24], fill=W_); d.pieslice([m, s * 0.5, s - m, s * 1.05 - m], 180, 360, fill=W_)
+    else:  # dollar
+        f = font('uib', s * 0.62); d.text((s / 2, s / 2), '$', font=f, fill=W_, anchor='mm')
+    return im
+
+
+@effect('topic-chip', 'a small pill with an icon and a word pops in beside your head: what this part is about')
+def fx_topic_chip(c, e):
+    u = c.W / 1080; word = str(e.o.get('text', '')).strip()
+    if not word: return
+    acc = rgb(e.o.get('color'), (200, 82, 74))
+    def mk():
+        f = font('uib', 58 * u); ic = int(84 * u); padx = 22 * u
+        w = int(ic + padx * 3 + f.getlength(word)); h = int(ic + 2 * 14 * u)
+        im = rrect(w, h, h / 2, (255, 255, 255, 245)); im.alpha_composite(chip_icon(str(e.o.get('icon', 'dollar')), ic, acc), (int(14 * u), int(14 * u)))
+        ImageDraw.Draw(im).text((ic + padx * 2, h / 2), word, font=f, fill=(20, 20, 24, 255), anchor='lm')
+        return shadowed(im, int(16 * u), int(8 * u), 120)
+    im = cached(e, 'chip', mk)
+    side = 1 if c.fx < c.W / 2 else -1
+    # Above the head, off to one side: always fully visible, never over the face.
+    x = clamp(c.fx + side * (c.fw * 0.55 + im.width / 2), im.width / 2 + 24 * u, c.W - im.width / 2 - 24 * u)
+    y = max(c.H * 0.06 + im.height / 2, c.fy - c.fw * 1.05 - im.height / 2)
+    q = ease_back(c.lt / 0.28); al = clamp(c.lt / 0.08) * fade(c, e)
+    place(c, im, x, y, 0.5 + 0.5 * q, 0, al)
+
+
+@effect('slider-panel', 'a dark panel in the top third: two or three sliders glide to the numbers you say, counting up')
+def fx_slider_panel(c, e):
+    u = c.W / 1080; W = int(860 * u)
+    rows = []
+    for x in str(e.o.get('text', '')).split('|')[:3]:
+        if '::' not in x: continue
+        lab, val = [y.strip() for y in x.split('::', 1)]
+        m = re.search(r'-?\d+(?:\.\d+)?', val)
+        if not lab or not m: continue
+        num = float(m.group(0)); mx = float(e.o.get('max', 100))
+        rows.append((lab, val, num, clamp(abs(num) / mx if mx else 0.5)))
+    if not rows: return
+    title = str(e.o.get('title', '')).strip(); acc = rgb(e.o.get('color'), (200, 82, 74))
+    rh = 108 * u; pad = 40 * u; h = int(pad * 2 + (62 * u if title else 0) + rh * len(rows))
+    im = rrect(W, h, 32 * u, (20, 20, 24, 232), outline=(255, 255, 255, 40), width=max(2, int(2 * u))); d = ImageDraw.Draw(im)
+    fl, fv, ft = font('uim', 36 * u), font('mono', 36 * u), font('ui7', 28 * u)
+    y = pad
+    if title: d.text((pad, y), title.upper(), font=ft, fill=(170, 170, 178, 255)); y += 62 * u
+    for i, (lab, val, num, frac) in enumerate(rows):
+        k = ease_inout((c.lt - 0.25 - 0.3 * i) / 0.9)
+        shown = re.sub(r'-?\d+(?:\.\d+)?', (f'{num * k:.1f}' if '.' in val else f'{round(num * k):,}'), val, count=1)
+        d.text((pad, y), lab, font=fl, fill=(236, 236, 240, 255)); d.text((W - pad, y), shown, font=fv, fill=acc + (255,), anchor='ra')
+        ty = y + 66 * u; d.rounded_rectangle([pad, ty - 4 * u, W - pad, ty + 4 * u], 4 * u, fill=(70, 70, 78, 255))
+        xk = pad + (W - 2 * pad) * frac * k; d.rounded_rectangle([pad, ty - 4 * u, xk, ty + 4 * u], 4 * u, fill=acc + (255,))
+        d.ellipse([xk - 15 * u, ty - 15 * u, xk + 15 * u, ty + 15 * u], fill=(255, 255, 255, 255))
+        y += rh
+    im = shadowed(im, int(20 * u), int(10 * u), 130)
+    q = ease_back(c.lt / 0.32); al = clamp(c.lt / 0.1) * fade(c, e)
+    place(c, im, c.W / 2, top_slot(c, h * 0.9) - (1 - q) * 50 * u, 0.94 + 0.06 * q, 0, al, behind=True)
+
+
 # ---------- video in/out + tracking ----------
 def probe(path):
     j = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate:format=duration',

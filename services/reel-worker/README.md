@@ -16,8 +16,9 @@ person's outline, so effects sit behind their head).
 **Every video gets the AI edit** (`edit: "ai"`, the default). After the words
 are found, Claude (`planner.py`, `REEL_PLANNER_MODEL`, default `claude-opus-5-5`)
 reads the transcript and plans the whole edit, like the reel-effects "full
-edit" recipe: an effect every 3-6 s from a brand- and compliance-safe set of
-30 (big words, headline cards, magazine cover, checklists, toggles, tier list,
+edit" recipe: an effect every 2.5-4 s from a brand- and compliance-safe set of
+35 (two-line words behind the head, info cards, a typed client question,
+topic chips, number sliders, big words, headline cards, magazine cover, checklists, toggles, tier list,
 graphs and number callouts on numbers actually said, stamps, punch-ins, push-ins,
 spotlight, LED sign and more), all in the advisor's own words; plus the caption
 style and a colour grade, with quiet sound effects. The plan is checked before
