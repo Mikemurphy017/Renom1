@@ -1,7 +1,9 @@
-# The reel-effects engine (vendor/reel-effects/requirements.txt) plus the
-# transcriber its words.py uses. Pinned to the versions tested together.
+# The reel-effects engine (vendor/reel-effects/requirements.txt), the
+# transcriber its words.py uses, and the Anthropic SDK for the AI edit plan.
+# Pinned to the versions tested together.
 numpy==2.5.5
 opencv-python-headless==5.1.0.95
 pillow==13.0.0
 mediapipe==1.2.3
 faster-whisper==1.2.1
+anthropic==2.16.0

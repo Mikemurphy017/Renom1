@@ -11,7 +11,7 @@ import type { ReelOptions, RenderedVideo, StoredTake, Video } from "@/lib/types"
  * follow it until the finished video is the video's output. No Edit step.
  */
 
-export const DEFAULT_REEL: ReelOptions = { captionsStyle: "clean", trimPauses: true, effects: [] };
+export const DEFAULT_REEL: ReelOptions = { edit: "ai", captionsStyle: "auto", trimPauses: true, effects: [] };
 
 export interface ReelView {
   id: string;
@@ -64,7 +64,7 @@ export function useReelFollow(video: Video, update: Update) {
       if (!alive || !j?.ok) return;
       const job = j.job as ReelView;
       setStageText(job.stageText);
-      if (job.status === "ready") toast.success("Your video is ready", { description: job.skipped ? undefined : "Pauses cut and captions added." });
+      if (job.status === "ready") toast.success("Your video is ready", { description: job.skipped ? undefined : "Edited for you: cuts, captions, motion graphics and sound." });
       if (job.status === "failed") toast.error("The video couldn’t be finished", { description: job.error });
       if (job.status !== "working" || job.stage !== video.reel?.stage) applyReel(video.id, job, update, video.take);
     };

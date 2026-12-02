@@ -24,22 +24,24 @@ const URL_ = () => (process.env.REEL_WORKER_URL?.trim() ?? "").replace(/\/+$/, "
 const KEY = () => process.env.REEL_WORKER_KEY?.trim() ?? "";
 export const reelConfigured = () => !!URL_() && !!KEY();
 
-export const CAPTION_STYLES = ["clean", "bold", "pill", "grey", "none"] as const;
+export const CAPTION_STYLES = ["auto", "shadow", "clean", "bold", "pill", "grey", "none"] as const;
+export const EDIT_LEVELS = ["ai", "light", "captions"] as const;
 export const AUTO_EFFECTS = ["pop-word", "lean-in", "slow-push", "spotlight"] as const;
 export const GRADES = ["warm", "cool", "pop", "bw", "moody"] as const;
-export const DEFAULT_REEL: ReelOptions = { captionsStyle: "clean", trimPauses: true, effects: [] };
+export const DEFAULT_REEL: ReelOptions = { edit: "ai", captionsStyle: "auto", trimPauses: true, effects: [] };
 
 /** Only what the worker allows: never logo-link. */
 export function cleanOptions(raw: unknown): ReelOptions {
   const r = (raw ?? {}) as Partial<ReelOptions>;
-  const style = (CAPTION_STYLES as readonly string[]).includes(r.captionsStyle ?? "") ? (r.captionsStyle as ReelOptions["captionsStyle"]) : "clean";
+  const style = (CAPTION_STYLES as readonly string[]).includes(r.captionsStyle ?? "") ? (r.captionsStyle as ReelOptions["captionsStyle"]) : "auto";
+  const edit = (EDIT_LEVELS as readonly string[]).includes(r.edit ?? "") ? (r.edit as NonNullable<ReelOptions["edit"]>) : "ai";
   const effects = (Array.isArray(r.effects) ? r.effects : [])
     .map(String)
     .filter((e) => (AUTO_EFFECTS as readonly string[]).includes(e) || (/^grade:/.test(e) && (GRADES as readonly string[]).includes(e.slice(6))))
     .slice(0, 6);
   // One grade at most.
   const grades = effects.filter((e) => e.startsWith("grade:"));
-  return { captionsStyle: style, trimPauses: r.trimPauses !== false, effects: [...new Set([...effects.filter((e) => !e.startsWith("grade:")), ...grades.slice(-1)])] };
+  return { edit, captionsStyle: style, trimPauses: r.trimPauses !== false, effects: [...new Set([...effects.filter((e) => !e.startsWith("grade:")), ...grades.slice(-1)])] };
 }
 
 export interface ReelJob {
@@ -133,7 +135,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
     await saveJob(job); // the signed link needs the job to exist
     const w = await worker<{ id: string }>("/jobs", {
       method: "POST",
-      body: JSON.stringify({ video_url: sourceUrl(job), options: { captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects } }),
+      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name } }),
     });
     job.workerId = w.id;
   }
@@ -142,7 +144,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
   return job;
 }
 
-const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", rendering: "Adding captions and effects", copying: "Saving the finished video", done: "Done" };
+const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", planning: "Planning your edit", rendering: "Adding captions, motion graphics and sound", copying: "Saving the finished video", done: "Done" };
 export const stageText = (s?: string) => STAGE_TEXT[s ?? ""] ?? "Working on it";
 
 const busy = new Map<string, Promise<ReelJob | null>>();

@@ -25,7 +25,7 @@ RUN python -c "from faster_whisper import WhisperModel; WhisperModel('${WHISPER_
 ENV HF_HUB_OFFLINE=1
 
 COPY vendor/reel-effects ./vendor/reel-effects
-COPY services/reel-worker/pipeline.py services/reel-worker/server.py ./
+COPY services/reel-worker/pipeline.py services/reel-worker/planner.py services/reel-worker/server.py ./
 # Fail the build if the face models or the effects engine don't load.
 RUN python -c "import cv2, mediapipe, PIL, numpy, faster_whisper; import os; assert os.path.exists('vendor/reel-effects/models/yunet.onnx')" \
  && cd vendor/reel-effects/scripts && python fx.py --list > /dev/null

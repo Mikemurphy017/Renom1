@@ -74,7 +74,7 @@ export function ReviewStep({ video, complete }: StepProps) {
     <div className="mx-auto max-w-[1100px] space-y-8 pb-16">
       <div className="text-center">
         <h1 className="font-serif text-[34px] leading-tight tracking-tight sm:text-[40px]">Watch it once.</h1>
-        <p className="mt-2 text-[15px] text-muted-foreground">This is the exact file that goes out, finished for you: pauses cut and captions added.</p>
+        <p className="mt-2 text-[15px] text-muted-foreground">This is the exact file that goes out, edited for you by AI: cuts, captions, motion graphics, colour and sound.</p>
       </div>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">

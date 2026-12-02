@@ -13,9 +13,22 @@ person's outline, so effects sit behind their head).
 2. **Words** (`words.py`): faster-whisper `small`, int8, on CPU.
 3. **Render** (`fx.py --plan`): captions (`clean` by default) and effects, one pass at 1080p, H.264.
 
-Default recipe for every video: trim pauses + `clean` captions.
+**Every video gets the AI edit** (`edit: "ai"`, the default). After the words
+are found, Claude (`planner.py`, `REEL_PLANNER_MODEL`, default `claude-opus-5-5`)
+reads the transcript and plans the whole edit, like the reel-effects "full
+edit" recipe: an effect every 3-6 s from a brand- and compliance-safe set of
+30 (big words, headline cards, magazine cover, checklists, toggles, tier list,
+graphs and number callouts on numbers actually said, stamps, punch-ins, push-ins,
+spotlight, LED sign and more), all in the advisor's own words; plus the caption
+style and a colour grade, with quiet sound effects. The plan is checked before
+rendering: unknown effects, missing words, brand names (Claude, Instagram…),
+view or follower counts, overlapping big effects and repeats are dropped, and
+sample text built into effects is always overridden. `edit: "light"` adds only
+a few effects; `edit: "captions"` none. Explicit `captions_style` or a `grade:`
+effect override the AI's choice.
 
-Effects are placed automatically from the words (nothing to time by hand):
+Without `ANTHROPIC_API_KEY` (or if Claude fails), effects are placed
+automatically from the words instead:
 
 | Option | Where it lands |
 |---|---|
@@ -53,7 +66,8 @@ own storage, then deletes the job.
 1. New service → from this GitHub repo, branch as the app.
 2. Settings: **Root Directory** `/` (the image needs `vendor/`), and the variable
    `RAILWAY_DOCKERFILE_PATH=services/reel-worker/Dockerfile`.
-3. Variables on the worker: `WORKER_KEY` (a long random secret). Optional:
+3. Variables on the worker: `WORKER_KEY` (a long random secret) and
+   `ANTHROPIC_API_KEY` (a reference to the app's, e.g. `${{Renom1.ANTHROPIC_API_KEY}}`). Optional:
    `WORKER_CONCURRENCY` (default 1), `WHISPER_MODEL` (build-time, default `small`).
 4. Give it a private domain (or public), and at least **2 GB RAM, 2+ vCPU**.
 5. Variables on the **Renom app**:

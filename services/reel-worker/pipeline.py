@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 VENDOR = os.environ.get("REEL_EFFECTS_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "reel-effects"))
 SCRIPTS = os.path.join(VENDOR, "scripts")
 
-CAPTION_STYLES = ("clean", "bold", "pill", "grey", "none")
+CAPTION_STYLES = ("auto", "shadow", "clean", "bold", "pill", "grey", "none")
+EDIT_LEVELS = ("ai", "light", "captions")
 GRADES = ("warm", "cool", "pop", "bw", "moody")
 
 # Effects an advisor can pick. Each is placed from the words on its own.
@@ -38,16 +39,20 @@ class JobError(Exception):
 
 @dataclass
 class Options:
-    captions_style: str = "clean"
+    # "auto": the AI edit picks it.
+    captions_style: str = "auto"
     trim_pauses: bool = True
     effects: list = field(default_factory=list)  # names from AUTO_EFFECTS, "grade:warm", or {"fx":..., "start":..., "end":..., ...}
     keywords: list = field(default_factory=list)  # words to highlight in captions (names, numbers)
-    sfx: bool = False
+    sfx: bool | None = None  # default: on for an AI edit, quiet
+    # "ai": Claude plans the whole edit (effects, captions, grade). "light": a few effects. "captions": no effects.
+    edit: str = "ai"
+    name: str = ""
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
         raw = raw or {}
-        style = str(raw.get("captions_style", "clean")).lower()
+        style = str(raw.get("captions_style", "auto")).lower()
         if style not in CAPTION_STYLES:
             raise JobError(f"captions_style must be one of {', '.join(CAPTION_STYLES)}")
         effects = raw.get("effects") or []
@@ -66,7 +71,11 @@ class Options:
             if name == "grade" and ":" in str(e) and str(e).split(":", 1)[1] not in GRADES:
                 raise JobError(f"grade must be one of {', '.join(GRADES)}")
         kw = [str(k)[:40] for k in (raw.get("keywords") or [])][:20]
-        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, bool(raw.get("sfx", False)))
+        edit = str(raw.get("edit", "ai")).lower()
+        if edit not in EDIT_LEVELS:
+            raise JobError(f"edit must be one of {', '.join(EDIT_LEVELS)}")
+        sfx = raw.get("sfx")
+        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80])
 
 
 def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None) -> int:
@@ -168,7 +177,7 @@ def place_effects(words: list[dict], dur: float, opts: Options) -> list[dict]:
     order = {"moody": 0, "slow-push": 1, "lean-in": 1, "spotlight": 1}
     plan.sort(key=lambda d: (order.get(d["fx"], 2), d.get("start", 0)))
     if opts.captions_style != "none":
-        cap = {"fx": "captions", "style": opts.captions_style}
+        cap = {"fx": "captions", "style": "shadow" if opts.captions_style == "auto" else opts.captions_style}
         if opts.keywords:
             cap["keywords"] = "|".join(opts.keywords)
         plan.append(cap)
@@ -205,7 +214,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
     metrics["output_sec"] = round(dur, 2)
 
     words: list[dict] = []
-    needs_words = opts.captions_style != "none" or any(isinstance(e, str) for e in opts.effects)
+    needs_words = opts.captions_style != "none" or opts.edit != "captions" or any(isinstance(e, str) for e in opts.effects)
     if needs_words:
         stage("transcribing")
         t = time.time()
@@ -216,7 +225,36 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
             log(f"No words found ({e}); captions skipped.")
         metrics["steps"]["transcribe"] = round(time.time() - t, 2)
 
-    plan = place_effects(words, dur, opts)
+    plan = None
+    if opts.edit in ("ai", "light") and words:
+        # The AI edit: Claude plans effects, caption style and grade from the words.
+        stage("planning")
+        t = time.time()
+        import planner
+
+        got = planner.plan_full_edit(words, dur, "full" if opts.edit == "ai" else "light", opts.name, log)
+        metrics["steps"]["plan"] = round(time.time() - t, 2)
+        if got:
+            fx_plan, kw, style = got
+            # Explicit choices win over the AI's: caption style, a grade, effects given with timing.
+            if any(str(e).startswith("grade:") for e in opts.effects):
+                fx_plan = [d for d in fx_plan if d["fx"] != "moody"]
+                fx_plan.insert(0, {"fx": "moody", "start": 0.0, "end": round(dur, 2), "grade": next(str(e)[6:] for e in opts.effects if str(e).startswith("grade:"))})
+            plan = fx_plan
+            chosen = opts.captions_style if opts.captions_style != "auto" else (style or "shadow")
+            metrics["captions_style"] = chosen
+            if chosen != "none":
+                cap = {"fx": "captions", "style": chosen}
+                if kw or opts.keywords:
+                    cap["keywords"] = "|".join((opts.keywords + kw)[:12])
+                plan.append(cap)
+        elif not opts.effects:
+            # No planner: a sensible automatic set instead.
+            opts.effects = ["pop-word", "lean-in", "slow-push"] + (["spotlight"] if opts.edit == "ai" else [])
+    if plan is None:
+        plan = place_effects(words, dur, opts)
+    if opts.sfx is None:
+        opts.sfx = False  # the house style: no sound effects
     if not words:
         plan = [d for d in plan if d["fx"] != "captions"]
     metrics["plan"] = plan
@@ -225,7 +263,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
         stage("rendering")
         t = time.time()
         plan_path = os.path.join(work, "plan.json")
-        json.dump({"effects": plan, "sfx": opts.sfx}, open(plan_path, "w"))
+        json.dump({"effects": plan, "sfx": opts.sfx, "sfx_volume": -6}, open(plan_path, "w"))
         cmd = [py, os.path.join(SCRIPTS, "fx.py"), "--plan", plan_path, cur, out]
         if not opts.sfx:
             cmd.append("--no-sfx")

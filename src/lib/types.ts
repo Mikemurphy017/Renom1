@@ -99,7 +99,10 @@ export interface Video {
 
 /** How a take is finished automatically (see lib/reel). */
 export interface ReelOptions {
-  captionsStyle: "clean" | "bold" | "pill" | "grey" | "none";
+  /** "ai": the AI edits everything (effects, caption style, colour, sound). "light": a few effects. "captions": captions only. */
+  edit?: "ai" | "light" | "captions";
+  /** "auto": the AI picks. */
+  captionsStyle: "auto" | "shadow" | "clean" | "bold" | "pill" | "grey" | "none";
   trimPauses: boolean;
   /** Placed automatically from the words: "pop-word", "lean-in", "slow-push", "spotlight", "grade:warm" (cool, pop, bw, moody). */
   effects: string[];

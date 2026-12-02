@@ -2363,7 +2363,7 @@ STOP = set("a an the and or but so to of in on at for with by from as is are was
            "i'll i've you you're your we our they their he she his her my me us them do does did not no yes just like can will "
            "would could should has have had than then there here what when where who why how all any some more most very really "
            "also only even about into over up out if".split())
-CAP = {'clean': (3, 22, 0.3), 'bold': (1, 40, 0.3), 'pill': (3, 16, 0.3), 'grey': (6, 32, 0.5), 'paper': (8, 46, 0.6)}  # words, characters, pause
+CAP = {'shadow': (3, 20, 0.3), 'clean': (3, 22, 0.3), 'bold': (1, 40, 0.3), 'pill': (3, 16, 0.3), 'grey': (6, 32, 0.5), 'paper': (8, 46, 0.6)}  # words, characters, pause
 
 
 def nword(w): return re.sub(r"[^\w%$+#/'-]", '', w).lower().strip("'")
@@ -2411,6 +2411,7 @@ def soft_shadow(im, blur, alpha, dy=0):
 def cap_word_imgs(block, u, style):
     """One image per word on a shared baseline, plus each word's x offset and the line width."""
     if style == 'clean': fs = lambda k: font('didoneib', 84 * u * fit) if k else font('montb', 62 * u * fit); space, maxw = 22 * u, 960 * u
+    elif style == 'shadow': fs = lambda k: font('montb', 66 * u * fit); space, maxw = 20 * u, 900 * u
     else: fs = lambda k: font('popx', (96 if k else 84) * u * fit); space, maxw = 26 * u, 960 * u
     fit = 1.0
     txt = [(w['w'].lower() if style == 'clean' else w['w']).rstrip('.,;:') or w['w'] for w in block]
@@ -2421,14 +2422,21 @@ def cap_word_imgs(block, u, style):
     pad = int(40 * u); hgt = asc + desc + 2 * pad; out, x = [], 0.0
     for w, t in zip(block, txt):
         f = fs(w['k']); wd = f.getlength(t); im = Image.new('RGBA', (int(wd) + 2 * pad, hgt), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-        if style == 'clean':
+        if style == 'shadow':
+            # Renom: plain white heavy sans with a soft shadow; a keyword sits on a brick-red rounded box.
+            if w['k']:
+                bx = f.getbbox(t, anchor='ls'); px_ = 14 * u
+                d.rounded_rectangle([pad + bx[0] - px_, pad + asc + bx[1] - px_ * 0.7, pad + bx[2] + px_, pad + asc + bx[3] + px_ * 0.7], 12 * u, fill=(200, 82, 74, 255))
+            d.text((pad, pad + asc), t, font=f, fill=(255, 255, 255, 255), anchor='ls')
+            im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 22 * u, 150), soft_shadow(im, 6 * u, 110, int(3 * u))), im)
+        elif style == 'clean':
             d.text((pad, pad + asc), t, font=f, fill=((255, 226, 122) if w['k'] else (255, 255, 255)) + (255,), anchor='ls')
             im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 28 * u, 153), soft_shadow(im, 8 * u, 128)), im)
         else:
             if w['k']: d.text((pad + 4 * u, pad + asc + 6 * u), t, font=f, fill=(17, 17, 20, 255), anchor='ls')
             d.text((pad, pad + asc), t, font=f, fill=((255, 211, 26) if w['k'] else (255, 255, 255)) + (255,), anchor='ls')
             im = Image.alpha_composite(soft_shadow(im, 14 * u, 140, int(4 * u)), im)
-        out.append((to_np(im) if style == 'clean' else im, x - pad, w['s'])); x += wd + space
+        out.append((to_np(im) if style in ('clean', 'shadow') else im, x - pad, w['s'])); x += wd + space
     return out, total, hgt
 
 
@@ -2453,7 +2461,7 @@ CAP_HIDE = {'halftone-paper', 'checklist', 'liquid-glass-graph', 'tier-list', 'm
 def fx_captions(c, e):
     hide = cached(e, 'hide', lambda: [tuple(float(x) for x in h.split('-')[:2]) for h in str(e.o.get('hide', '')).split('|') if '-' in h])
     if c.act & CAP_HIDE or any(a <= c.t < b for a, b in hide): return
-    style = e.o.get('style', 'clean'); style = style if style in ('clean', 'bold', 'pill', 'grey') else 'clean'; u = c.W / 1080
+    style = e.o.get('style', 'clean'); style = style if style in ('clean', 'bold', 'pill', 'grey', 'shadow') else 'clean'; u = c.W / 1080
     bl = cached(e, 'blocks', lambda: cap_blocks(e.words, style, key_set(e), 0 if style == 'grey' else 1))
     j = e.state.get('j', 0)
     while j + 1 < len(bl) and bl[j + 1][1] <= c.t: j += 1
@@ -2462,17 +2470,19 @@ def fx_captions(c, e):
     b = bl[j][0]
     fx_, fy_, fw_ = e.med; chin = fy_ + fw_ * 0.75
     if e.o.get('y') is not None: yc = float(e.o['y']) * c.H
-    elif style == 'clean': yc = clamp(fy_ + fw_ * 1.5, c.H * 0.58, c.H * 0.8)
+    elif style in ('clean', 'shadow'): yc = clamp(fy_ + fw_ * 1.5, c.H * 0.55, c.H * 0.8)
     else: yc = c.H * {'bold': 0.77, 'pill': 0.766, 'grey': 0.693}[style]
-    if style in ('clean', 'bold'):
+    if style in ('clean', 'bold', 'shadow'):
         words, total, hgt = cached(e, ('w', j), lambda: cap_word_imgs(b, u, style))
         yc = max(yc, chin + hgt * 0.35) if e.o.get('y') is None else yc
         if c.cardbot: yc = c.cardbot + hgt * 0.42
         for n, (im, xo, ws) in enumerate(words):
             dt = c.t - ws + 0.06
-            if dt < 0 and n: continue
+            if dt < 0 and n and style != 'shadow': continue
             al = 1.0 if n == 0 else clamp(dt / 0.08)
-            if style == 'clean':
+            if style == 'shadow':  # Renom: the whole line swaps in at once, no bounce
+                comp(c, im, c.W / 2 - total / 2 + xo, yc - hgt / 2, 1.0)
+            elif style == 'clean':
                 p = 1.0 if n == 0 else ease_back(dt / 0.18); comp(c, im, c.W / 2 - total / 2 + xo, yc - hgt / 2 + (1 - p) * 14 * u, al)
             else:
                 p = ease_back(max(dt, 0) / 0.12); place(c, im, c.W / 2 - total / 2 + xo + im.width / 2, yc, 0.86 + 0.14 * p, 0, max(al, 0.6))

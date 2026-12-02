@@ -122,7 +122,7 @@ const TIPS: Partial<Record<StageId, { title: string; body: string }>> = {
   script: { title: "Four writers, four versions", body: "Each version takes a different approach. Pick the one that sounds most like you, then ask for changes in plain words." },
   record: { title: "Look at the line, not the words", body: "Use “Close to camera” to put the script right under your webcam, and run the 5-second sound check before your first take." },
   edit: { title: "The AI did the first pass", body: "Pauses and retakes are already cut. Trim anything else in the transcript, pick a look, then render." },
-  review: { title: "Watch it once", body: "Your take is finished for you: pauses cut, captions added. Want a different caption style or an effect? Change it beside the video. Nothing is posted until you say so." },
+  review: { title: "Watch it once", body: "The AI edited it for you: cuts, captions, motion graphics, colour and sound. Want a different take? Press “Try another edit”. Nothing is posted until you say so." },
   post: { title: "Captions for every platform", body: "Pick a version for each network. Your disclosure and booking link are added automatically." },
 };
 

@@ -20,23 +20,18 @@ const STEPS: [string, string][] = [
   ["downloading", "Getting your take"],
   ["trimming", "Cutting the pauses"],
   ["transcribing", "Listening for every word"],
-  ["rendering", "Adding captions and effects"],
+  ["planning", "Planning your edit"],
+  ["rendering", "Adding captions, motion graphics and sound"],
   ["copying", "Saving the finished video"],
 ];
 
 export const CAPTION_LOOKS: { id: ReelOptions["captionsStyle"]; label: string; hint: string }[] = [
+  { id: "shadow", label: "Shadow", hint: "Plain white words with a soft shadow, key word on red" },
   { id: "clean", label: "Clean", hint: "White words, key words in gold italic" },
   { id: "bold", label: "Bold", hint: "One big word at a time" },
   { id: "pill", label: "Pill", hint: "Short phrases on a dark pill" },
   { id: "grey", label: "Subtle", hint: "Small grey subtitles" },
   { id: "none", label: "None", hint: "No captions" },
-];
-
-export const EFFECT_CHOICES: { id: string; label: string; hint: string }[] = [
-  { id: "pop-word", label: "Big word", hint: "Your key word pops in behind you at the start" },
-  { id: "lean-in", label: "Punch-in", hint: "A quick zoom on the words you stress" },
-  { id: "slow-push", label: "Slow push-in", hint: "A slow cinematic push in the opening seconds" },
-  { id: "spotlight", label: "Spotlight ending", hint: "The room dims around you for your last line" },
 ];
 
 const GRADES: [string, string][] = [
@@ -64,7 +59,7 @@ export function FinishProgress({ video, stageText }: { video: Video; stageText: 
   }, [reel, video, updateVideo]);
   const failed = reel?.status === "failed";
   const current = STEPS.findIndex(([id]) => id === reel?.stage);
-  const steps = STEPS.filter(([id]) => (reel?.options.trimPauses === false ? id !== "trimming" : true) && (id !== "uploading" || reel?.stage === "uploading"));
+  const steps = STEPS.filter(([id]) => (reel?.options.trimPauses === false ? id !== "trimming" : true) && (id !== "uploading" || reel?.stage === "uploading") && (id !== "planning" || reel?.options.edit !== "captions"));
 
   return (
     <div className="mx-auto max-w-[560px] py-10">
@@ -75,7 +70,7 @@ export function FinishProgress({ video, stageText }: { video: Video; stageText: 
           </span>
           <div>
             <h1 className="font-serif text-[26px] leading-tight">{failed ? "That didn’t finish" : "Finishing your video"}</h1>
-            <p className="text-[13px] text-muted-foreground">{failed ? reel?.error : "Pauses cut, captions added, done for you. Usually a few minutes; you can leave this page."}</p>
+            <p className="text-[13px] text-muted-foreground">{failed ? reel?.error : "The AI is editing it for you: cuts, captions, motion graphics and sound. Usually a few minutes; you can leave this page."}</p>
           </div>
         </div>
         {!failed && (
@@ -105,64 +100,84 @@ export function FinishProgress({ video, stageText }: { video: Video; stageText: 
   );
 }
 
-/** The finish's choices, under the video on Review. Changing them makes the video again from the same take. */
+/**
+ * The AI edits every video. Here the advisor can ask for a fresh take on it,
+ * or (optionally) steer it: caption style, how much is added, pauses, colour.
+ */
 export function FinishOptions({ video }: { video: Video }) {
   const { updateVideo } = useStore();
   const current = video.reel?.options ?? DEFAULT_REEL;
-  const [opts, setOpts] = React.useState<ReelOptions>(current);
+  const [opts, setOpts] = React.useState<ReelOptions>({ ...DEFAULT_REEL, ...current, edit: current.edit ?? "ai" });
+  const [adjust, setAdjust] = React.useState(false);
   const [configured, setConfigured] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     fetch("/api/reel", { cache: "no-store" }).then((r) => r.json()).then((j) => setConfigured(!!j?.configured)).catch(() => setConfigured(null));
   }, []);
-  const changed = !sameOptions(opts, current);
+  const changed = !sameOptions(opts, current) || (opts.edit ?? "ai") !== (current.edit ?? "ai");
   const grade = opts.effects.find((e) => e.startsWith("grade:"))?.slice(6) ?? "";
-  const toggle = (id: string) => setOpts((o) => ({ ...o, effects: o.effects.includes(id) ? o.effects.filter((e) => e !== id) : [...o.effects, id] }));
   const setGrade = (g: string) => setOpts((o) => ({ ...o, effects: [...o.effects.filter((e) => !e.startsWith("grade:")), ...(g ? [`grade:${g}`] : [])] }));
+  const remake = (o: ReelOptions) => video.take && void finishTake(video, video.take, updateVideo, o);
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5 shadow-soft">
-      <div className="eyebrow">The finish</div>
-      {configured === false && <p className="mt-2 rounded-lg bg-muted/60 p-2 text-[12px] text-muted-foreground">Automatic captions and pause cutting aren’t switched on for this studio yet, so your take is used as it is.</p>}
+      <div className="flex items-center gap-1.5 text-[13px] font-semibold"><Sparkles className="size-4 text-primary" /> Edited by AI</div>
+      <p className="mt-1 text-[12px] text-muted-foreground">Cuts, captions, motion graphics, colour and sound, chosen for this video.</p>
+      {configured === false && <p className="mt-2 rounded-lg bg-muted/60 p-2 text-[12px] text-muted-foreground">The AI editor isn’t switched on for this studio yet, so your take is used as it is.</p>}
       {video.reel?.status === "failed" && <p className="mt-2 text-[12px] text-destructive">{video.reel.error}</p>}
 
-      <div className="mt-3 text-[12px] font-medium">Captions</div>
-      <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Caption style">
-        {CAPTION_LOOKS.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={opts.captionsStyle === c.id} title={c.hint} onClick={() => setOpts((o) => ({ ...o, captionsStyle: c.id }))} className={cn("cursor-pointer rounded-full border px-3 py-1 text-[12px] transition", opts.captionsStyle === c.id ? "border-primary bg-brass-soft/60 font-medium" : "border-border text-muted-foreground hover:text-foreground")}>
-            {c.label}
-          </button>
-        ))}
-      </div>
-
-      <label className="mt-4 flex cursor-pointer items-center justify-between gap-3 text-[13px]">
-        <span>Cut the pauses</span>
-        <Switch checked={opts.trimPauses} onCheckedChange={(v) => setOpts((o) => ({ ...o, trimPauses: v }))} />
-      </label>
-
-      <div className="mt-4 text-[12px] font-medium">Effects <span className="font-normal text-muted-foreground">(placed for you)</span></div>
-      <div className="mt-1.5 space-y-1.5">
-        {EFFECT_CHOICES.map((e) => (
-          <label key={e.id} className="flex cursor-pointer items-start justify-between gap-3 text-[13px]">
-            <span className="min-w-0">
-              <span className="block">{e.label}</span>
-              <span className="block text-[11px] text-muted-foreground">{e.hint}</span>
-            </span>
-            <Switch checked={opts.effects.includes(e.id)} onCheckedChange={() => toggle(e.id)} />
-          </label>
-        ))}
-      </div>
-
-      <label className="mt-4 flex items-center justify-between gap-3 text-[13px]">
-        <span>Colour</span>
-        <select value={grade} onChange={(e) => setGrade(e.target.value)} className="h-8 cursor-pointer rounded-full border border-border bg-card px-2.5 text-[12px]" aria-label="Colour grade">
-          {GRADES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-      </label>
-
-      <Button className="mt-5 w-full rounded-full" variant={changed ? "default" : "outline"} disabled={!changed || !video.take} onClick={() => video.take && void finishTake(video, video.take, updateVideo, opts)}>
-        <RefreshCw /> Make it again with these
+      <Button className="mt-4 w-full rounded-full" variant="outline" disabled={!video.take} onClick={() => remake({ ...opts, edit: opts.edit ?? "ai" })}>
+        <RefreshCw /> Try another edit
       </Button>
-      {!video.take && <p className="mt-2 text-[11px] text-muted-foreground">The original take isn’t saved, so this one can’t be made again.</p>}
+
+      <button type="button" onClick={() => setAdjust((a) => !a)} className="mt-3 w-full cursor-pointer text-center text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+        {adjust ? "Hide options" : "Adjust the edit"}
+      </button>
+
+      {adjust && (
+        <div className="mt-3 space-y-4 border-t border-border pt-4">
+          <div>
+            <div className="text-[12px] font-medium">How much the AI adds</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="How much is added">
+              {(
+                [
+                  ["ai", "Full edit"],
+                  ["light", "A few touches"],
+                  ["captions", "Captions only"],
+                ] as const
+              ).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={(opts.edit ?? "ai") === v} onClick={() => setOpts((o) => ({ ...o, edit: v }))} className={cn("cursor-pointer rounded-full border px-3 py-1 text-[12px] transition", (opts.edit ?? "ai") === v ? "border-primary bg-brass-soft/60 font-medium" : "border-border text-muted-foreground hover:text-foreground")}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="text-[12px] font-medium">Captions</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Caption style">
+              {[{ id: "auto" as const, label: "AI picks", hint: "The AI chooses the style for this video" }, ...CAPTION_LOOKS].map((c) => (
+                <button key={c.id} type="button" role="radio" aria-checked={opts.captionsStyle === c.id} title={c.hint} onClick={() => setOpts((o) => ({ ...o, captionsStyle: c.id }))} className={cn("cursor-pointer rounded-full border px-3 py-1 text-[12px] transition", opts.captionsStyle === c.id ? "border-primary bg-brass-soft/60 font-medium" : "border-border text-muted-foreground hover:text-foreground")}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px]">
+            <span>Cut the pauses</span>
+            <Switch checked={opts.trimPauses} onCheckedChange={(v) => setOpts((o) => ({ ...o, trimPauses: v }))} />
+          </label>
+          <label className="flex items-center justify-between gap-3 text-[13px]">
+            <span>Colour</span>
+            <select value={grade} onChange={(e) => setGrade(e.target.value)} className="h-8 cursor-pointer rounded-full border border-border bg-card px-2.5 text-[12px]" aria-label="Colour grade">
+              <option value="">AI picks</option>
+              {GRADES.filter(([v]) => v).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <Button className="w-full rounded-full" disabled={!changed || !video.take} onClick={() => remake(opts)}>
+            <RefreshCw /> Edit it again with these
+          </Button>
+        </div>
+      )}
+      {!video.take && <p className="mt-2 text-[11px] text-muted-foreground">The original take isn’t saved, so this one can’t be edited again.</p>}
     </div>
   );
 }
