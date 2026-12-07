@@ -133,11 +133,17 @@ def shadowed(im, blur=18, dy=10, alpha=120):
 def to_np(im): return np.asarray(im.convert('RGBA'), dtype=np.float32) / 255.0
 
 
-def comp(c, layer, x, y, alpha=1.0, behind=False, guard=False):
+def comp(c, layer, x, y, alpha=1.0, behind=False, guard=False, _key=None):
     """Alpha-composite an RGBA layer with its top-left at (x, y).
     behind=True hides it wherever the person is (so it sits behind you).
     guard=True only hides it where it would cover your face."""
+    if alpha <= 0: return
     L = to_np(layer) if isinstance(layer, Image.Image) else layer
+    if _key is None and getattr(c, 'cur', None) is not None:   # a direct call from an effect (Renom: keep graphics off the head)
+        key = call_key(c)
+        if c.rec is not None: c.rec.append((key,) + layer_box(L, x, y) + (behind, guard)); return
+        mv = move_for(c, key, layer_box(L, x, y))
+        if mv is not None: L, x, y = mv.warp(c, L, x, y); behind, guard = mv.mode(behind, guard)
     h, w = L.shape[:2]; x, y = int(round(x)), int(round(y))
     x0, y0, x1, y1 = max(0, x), max(0, y), min(c.W, x + w), min(c.H, y + h)
     if x1 <= x0 or y1 <= y0 or alpha <= 0: return
@@ -155,11 +161,140 @@ def comp(c, layer, x, y, alpha=1.0, behind=False, guard=False):
 
 def place(c, im, cx, cy, scale=1.0, rot=0.0, alpha=1.0, behind=False, guard=False):
     """Draw a PIL image centred on (cx, cy), scaled and rotated (degrees, counter-clockwise)."""
+    key = call_key(c) if getattr(c, 'cur', None) is not None else None
     if scale <= 0.01 or alpha <= 0: return
+    if key is not None:   # Renom: keep graphics off the head (see move_for)
+        w, h = im.width * scale, im.height * scale
+        if c.rec is not None: c.rec.append((key, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, behind, guard)); return
+        mv = move_for(c, key, (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2))
+        if mv is not None: cx, cy = mv.pt(cx, cy); scale *= mv.s; behind, guard = mv.mode(behind, guard)
     if abs(scale - 1) > 0.005:
         im = im.resize((max(1, int(im.width * scale)), max(1, int(im.height * scale))), Image.BILINEAR)
     if abs(rot) > 0.05: im = im.rotate(rot, Image.BICUBIC, expand=True)
-    comp(c, im, cx - im.width / 2, cy - im.height / 2, alpha, behind, guard)
+    comp(c, im, cx - im.width / 2, cy - im.height / 2, alpha, behind, guard, _key=key or 0)
+
+
+
+# ---------- Renom: keep every graphic clear of the head ----------
+# A graphic set "behind you" vanishes when it lands on your head, and on a tightly framed talking head there is
+# little room above it. So before an effect starts, it is test-drawn once at the moment it is fully on screen;
+# whatever would be hidden by the head (plus anything touching it, like a crayon or a cursor) is moved as one
+# group to the clearest space around the person: beside the head, or in front of the chest, above the captions.
+# If it then sits over the body it is drawn in front (never over the face) instead of behind.
+NO_MOVE = {'noise', 'orbit', 'shortcut-rain', 'fan-build', 'headline-wall', 'profile-wall', 'check-pills', 'phone-fan',
+           'carousel-spin', 'halftone-paper', 'split-headline', 'logo-link', 'captions', 'pause-point', 'reel-frame',
+           'broll-split', 'rabbit-hole', 'place-in-grid', 'lean-in', 'slow-push', 'moody', 'swipe'}
+
+
+def call_key(c):
+    """Which drawing call this is inside the current effect: the effect's line number plus a running count."""
+    f = sys._getframe(2)
+    while f is not None and f.f_code.co_name in ('place', 'comp', 'call_key'): f = f.f_back
+    ln = f.f_lineno if f is not None else 0; n = c.seen.get(ln, 0); c.seen[ln] = n + 1
+    return (ln, n)
+
+
+def layer_box(L, x, y):
+    """The visible box of a layer drawn with its top-left at (x, y) (full-frame overlays are trimmed to their ink)."""
+    h, w = L.shape[:2]
+    if w * h > 250000:
+        a = L[::4, ::4, 3] > 0.03; ys, xs = np.nonzero(a)
+        if not len(xs): return (x, y, x, y)
+        return (x + xs.min() * 4, y + ys.min() * 4, x + xs.max() * 4 + 4, y + ys.max() * 4 + 4)
+    return (x, y, x + w, y + h)
+
+
+class Move:
+    """Maps a point of the original layout to where it goes: about the group's old centre to its new one, scaled by s."""
+    def __init__(self, ax, ay, nx, ny, s, front):
+        self.ax, self.ay, self.nx, self.ny, self.s, self.front = ax, ay, nx, ny, s, front
+    def pt(self, x, y): return self.nx + (x - self.ax) * self.s, self.ny + (y - self.ay) * self.s
+    def mode(self, behind, guard): return (False, False) if self.front else (behind, guard)   # it was placed clear of the head
+    def warp(self, c, L, x, y):
+        h, w = L.shape[:2]
+        if w * h > 250000:   # a full-frame overlay (a strike line, a selection box): transform the whole layer
+            M = np.float32([[self.s, 0, self.nx - self.ax * self.s + x * self.s - x], [0, self.s, self.ny - self.ay * self.s + y * self.s - y]])
+            return cv2.warpAffine(L, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0)), x, y
+        nx, ny = self.pt(x, y)
+        if abs(self.s - 1) > 0.005: L = cv2.resize(L, (max(1, int(w * self.s)), max(1, int(h * self.s))), interpolation=cv2.INTER_AREA)
+        return L, nx, ny
+
+
+def move_for(c, key, box):
+    lay = getattr(c.cur, 'layout', None)
+    if not lay: return None
+    if key in lay['keys']: return lay['mv']
+    if key in lay['seen']: return None
+    gx0, gy0, gx1, gy1 = lay['box']; pad = c.W * 0.03   # a part first drawn after the test frame: follow the group if it touches it
+    if box[0] < gx1 + pad and box[2] > gx0 - pad and box[1] < gy1 + pad and box[3] > gy0 - pad: lay['keys'].add(key); return lay['mv']
+    lay['seen'].add(key); return None
+
+
+def _isum(I, x0, y0, x1, y1, g):
+    hh, ww = I.shape[0] - 1, I.shape[1] - 1
+    X0 = np.clip(np.floor(np.asarray(x0) / g), 0, ww).astype(int); X1 = np.clip(np.ceil(np.asarray(x1) / g), 0, ww).astype(int)
+    Y0 = np.clip(np.floor(np.asarray(y0) / g), 0, hh).astype(int); Y1 = np.clip(np.ceil(np.asarray(y1) / g), 0, hh).astype(int)
+    area = np.maximum(1, (X1 - X0) * (Y1 - Y0))
+    return (I[Y1, X1] - I[Y0, X1] - I[Y1, X0] + I[Y0, X0]) / area
+
+
+def plan_layout(c, e):
+    """Test-draw the effect once it is fully on screen and decide where its head-hidden parts go."""
+    e.layout = {}
+    d = Ctx(); d.__dict__.update(c.__dict__)
+    d.img, d.m = c.img.copy(), c.m.copy(); d.rec = []; d.seen = {}; d.cur = e
+    d.lt = min(1.0, e.d * 0.55); d.t = e.start + d.lt
+    st = dict(e.state)
+    try: EFFECTS[e.name][0](d, e)
+    except Exception: return
+    finally: e.state = st
+    recs = [r for r in d.rec if r[3] > r[1] + 2 and r[4] > r[2] + 2]
+    if not recs: return
+    g = 8; ww, hh = max(1, c.W // g), max(1, c.H // g)
+    m = cv2.resize(c.m, (ww, hh), interpolation=cv2.INTER_AREA)
+    if e.occ is not None: m = np.maximum(m, cv2.resize(e.occ, (ww, hh), interpolation=cv2.INTER_AREA))
+    person = (m > 0.35).astype(np.uint8)
+    fx_, fy_, fw_ = e.med if e.med is not None else (c.fx, c.fy, c.fw)
+    chin = int((fy_ + fw_ * 0.9) / g)
+    head = person.copy(); head[max(0, chin):] = 0
+    cv2.ellipse(head, (int(fx_ / g), int(fy_ / g)), (max(1, int(fw_ * 0.62 / g)), max(1, int(fw_ * 0.9 / g))), 0, 0, 360, 1, -1)
+    head = cv2.dilate(head, np.ones((7, 7), np.uint8))
+    body = person.copy(); body[:max(0, chin)] = 0
+    I = lambda a: cv2.integral(a.astype(np.float64))
+    IH, IB = I(head), I(body)
+    fr = lambda Ix, b: float(_isum(Ix, b[1], b[2], b[3], b[4], g))
+    hits = [r for r in recs if (r[5] or r[6]) and fr(IH, r) > 0.025]
+    if not hits: return
+    # the group: everything hidden by the head, plus anything touching it
+    grp = {r[0] for r in hits}; box = [min(r[1] for r in hits), min(r[2] for r in hits), max(r[3] for r in hits), max(r[4] for r in hits)]
+    pad = c.W * 0.02; grow = True
+    while grow:
+        grow = False
+        for r in recs:
+            if r[0] not in grp and r[1] < box[2] + pad and r[3] > box[0] - pad and r[2] < box[3] + pad and r[4] > box[1] - pad:
+                grp.add(r[0]); box = [min(box[0], r[1]), min(box[1], r[2]), max(box[2], r[3]), max(box[3], r[4])]; grow = True
+    obst = np.zeros((hh, ww), np.uint8)   # the effect's other parts, and the captions band
+    for r in recs:
+        if r[0] not in grp: obst[max(0, int(r[2] / g)):int(r[4] / g) + 1, max(0, int(r[1] / g)):int(r[3] / g) + 1] = 1
+    IO = I(obst)
+    w, h = box[2] - box[0], box[3] - box[1]; cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    mg = c.W * 0.035; best = None
+    for s in (1.0, 0.9, 0.8, 0.7, 0.62, 0.55, 0.48, 0.42):
+        sw, sh = w * s, h * s
+        if sw > c.W - 2 * mg or sh > c.H * 0.5: continue
+        xs = np.linspace(mg + sw / 2, c.W - mg - sw / 2, 31) if c.W - 2 * mg - sw > 2 else np.array([c.W / 2])
+        ys = np.arange(c.H * 0.03 + sh / 2, c.H * 0.92 - sh / 2, c.H / 80)
+        if not len(ys): continue
+        X, Y = np.meshgrid(xs, ys)
+        x0, y0, x1, y1 = X - sw / 2, Y - sh / 2, X + sw / 2, Y + sh / 2
+        hf, bf, of = _isum(IH, x0, y0, x1, y1, g), _isum(IB, x0, y0, x1, y1, g), _isum(IO, x0, y0, x1, y1, g)
+        low = np.clip((Y + sh / 2 - c.H * 0.7) / c.H, 0, None)   # down by the hands: last resort (the captions move below a graphic)
+        cost = (1 - s) * 1.8 + np.abs(Y - cy) / c.H * 2.0 + np.abs(X - cx) / c.W * 0.5 + bf * 0.3 + of * 4 + low * 3 + np.where(hf > 0.02, 99, hf * 10)
+        i = np.unravel_index(np.argmin(cost), cost.shape)
+        if best is None or cost[i] < best[0]: best = (float(cost[i]), float(X[i]), float(Y[i]), s, float(bf[i]))
+    if best is None or best[0] >= 90: return
+    _, nx, ny, s, bf = best
+    e.layout = {'keys': grp, 'seen': {r[0] for r in recs}, 'box': box, 'mv': Move(cx, cy, nx, ny, s, bf > 0.05)}
 
 
 def camera(c, zoom, cx, cy):
@@ -2760,7 +2895,7 @@ class Fx:
     def __init__(self, d, fps):
         self.name = d['fx']; self.start = float(d.get('start', 0)); self.end = float(d.get('end', 1e9)); self.d = max(0.05, self.end - self.start)
         self.o = {k: v for k, v in d.items() if k not in ('fx', 'start', 'end')}; self.state = {}; self.cards = []
-        self.words = []; self.med = None; self.top = None
+        self.words = []; self.med = None; self.top = None; self.occ = None; self.layout = None
 
 
 def load_cards(folder, thumbs):
@@ -2859,6 +2994,11 @@ def main():
             r = np.nonzero((band > 128).mean(1) > 0.25)[0]
             if len(r) and r[0] < fy_: tops.append(r[0])
         if tops: f.top = float(np.median(tops)) * sc
+        occ = None   # where the person is at any point during the effect (Renom: used to keep graphics off the head)
+        for i in range(max(0, int(f.start * fps)), min(len(sm), int(f.end * fps) + 1), 2):
+            m = masks.get(i)
+            if m is not None: occ = m if occ is None else np.maximum(occ, m)
+        if occ is not None: f.occ = cv2.resize(occ, (max(1, W // 8), max(1, H // 8)), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
     stills = sorted({int(round(float(s) * fps)) for s in a.still.split(',')}) if a.still else None
     enc = None
     if not stills:
@@ -2876,6 +3016,7 @@ def main():
         enc = subprocess.Popen(cmd + ['-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p',
                                       '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', dst], stdin=subprocess.PIPE)
     print('Pass 2: adding the effects...', flush=True)
+    has_caps = any(f.name == 'captions' for f in fxs)
     for i, frame in enumerate(read_frames(src, W, H, fr)):
         t = i / fps
         act = sorted([f for f in fxs if f.start <= t < f.end], key=lambda f: f.name == 'captions')  # captions always on top
@@ -2884,12 +3025,22 @@ def main():
             continue
         if act:
             c = Ctx(); c.W, c.H, c.t, c.fps = W, H, t, fps; c.act = {f.name for f in act}; c.cardbot = None
+            c.cur, c.rec, c.seen, c.caps_y = None, None, {}, None
             c.img = frame.astype(np.float32) / 255.0
             m = masks.get(i)
             c.m = cv2.resize(m, (W, H), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0 if m is not None else np.zeros((H, W), np.float32)
             fx_, fy_, fw_ = sm[min(i, len(sm) - 1)]; c.fx, c.fy, c.fw = fx_ * sc, fy_ * sc, max(fw_ * sc, W * 0.05)
+            if has_caps: c.caps_y = clamp(c.fy + c.fw * 1.5, c.H * 0.55, c.H * 0.8)
             for f in act:
-                c.lt = t - f.start; EFFECTS[f.name][0](c, f)
+                c.lt = t - f.start
+                if f.name not in NO_MOVE:
+                    if f.layout is None: plan_layout(c, f)
+                    c.cur, c.seen = f, {}
+                EFFECTS[f.name][0](c, f); c.cur = None
+                lay = f.layout
+                if lay and lay['mv'].front:   # a graphic moved in front of the chest: the captions sit just below it
+                    mv = lay['mv']; bot = mv.pt(lay['box'][2], lay['box'][3])[1]
+                    if c.H * 0.4 < bot < c.H * 0.8: c.cardbot = max(c.cardbot or 0, bot + c.H * 0.01)
             frame = (np.clip(c.img, 0, 1) * 255 + 0.5).astype(np.uint8)
         if stills is not None:
             out = dst if len(stills) == 1 else dst.replace('.png', f'_{t:.2f}.png')

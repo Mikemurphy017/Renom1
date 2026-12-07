@@ -16,3 +16,11 @@ Upstream: https://github.com/adamgodigital/claude-reel-effects (commit in ../ree
 
 Everything else is as upstream. The logo-link effect is not removed here; Renom's
 worker (services/reel-worker) refuses it.
+
+## Graphics never hide behind the head (Dec 2026)
+On tightly framed talking heads (the head near the top of the frame) graphics set "behind you" were mostly
+swallowed by the head. `fx.py` now test-draws each effect once it is fully on screen (`plan_layout`), finds the
+parts the head would hide (plus anything touching them, like a crayon or a strike line), and moves that group as
+one to the clearest space around the person: beside the head, or in front of the chest just under the chin.
+Moved graphics over the body are drawn in front, and the captions drop below them (`c.cardbot`). Scatter and
+full-scene effects (`NO_MOVE`) are left alone. Tests: `services/reel-worker/tests/test_layout.py`.
