@@ -1,11 +1,44 @@
 # Renom reel worker
 
-Finishes every recorded take automatically, so there's no Edit step: cuts the
-pauses, adds word-by-word captions, and adds any effects the advisor picked.
-It wraps [`vendor/reel-effects`](../../vendor/reel-effects) (MIT, see its
+Finishes every recorded take automatically, so there's no Edit step.
+
+**Every customer take is edited by the motion-graphics skill**
+([`vendor/motion-graphics`](../../vendor/motion-graphics), the `/motion-graphics`
+Renom.video editor). `director.py` runs the skill's own procedure, unattended:
+
+1. **Understand the story**: `transcribe.py` (local faster-whisper, the baked-in
+   `WHISPER_MODEL`) and `analyze.py` (sentences, pauses, fillers, false starts, face track).
+2. **Plan**: Claude (`REEL_DIRECTOR_MODEL`, default `claude-opus-5-5`) gets the
+   skill's `SKILL.md` and `references/` as its instructions, plus the transcript and
+   analysis, and writes the edit spec: beats, cuts, captions, zooms and
+   data-accurate motion graphics, fixing misheard words.
+3. **Check and preview**: through tools, Claude runs `mograph.py check` (timing,
+   layout, faces and financial accuracy) and looks at the `mograph.py stills`
+   contact sheet, revising until check passes, then submits.
+4. **Render**: `mograph.py render` makes the vertical 1080×1920 MP4, the edit
+   decision list (`GET /jobs/<id>/edl`) and a QC report (summarised in `metrics.edl`).
+
+The worker owns what must never change, whatever the spec says: the file paths,
+the 9:16 format, pause tightening and captions as the advisor chose, no
+approved or hypothetical figures (every number on screen must be spoken), no
+media the advisor didn't supply (images, logos, screenshots, collages), and no
+product, platform or company names, promises or guarantees on screen.
+`edit: "light"` asks for 2–4 graphics; `edit: "captions"` skips Claude and
+renders captions and cuts only. A colour picked in the app (`grade:warm` …) is
+applied over the finished video.
+
+**Fallback.** If the skill can't run (no `ANTHROPIC_API_KEY`, Claude fails, the
+check never passes, the engine errors), the take is edited with the older
+reel-effects recipe below instead, so the customer always gets a video;
+`metrics.engine` says which ran and `metrics.fallback` why. Send
+`"engine": "reel-effects"` to ask for that recipe directly.
+
+The fallback wraps [`vendor/reel-effects`](../../vendor/reel-effects) (MIT, see its
 `LICENSE`; upstream commit in `vendor/reel-effects.UPSTREAM_COMMIT`), which
 uses FFmpeg, faster-whisper (words), OpenCV YuNet (face) and MediaPipe (the
 person's outline, so effects sit behind their head).
+
+## The reel-effects recipe (fallback)
 
 ## What it does to a take
 
@@ -49,11 +82,13 @@ that name other products. API callers can also send explicit
 All calls but `/health` need `Authorization: Bearer $WORKER_KEY`.
 
 ```
-POST   /jobs            {"video_url": "https://…", "options": {"captions_style": "clean|bold|pill|grey|none",
+POST   /jobs            {"video_url": "https://…", "options": {"engine": "motion-graphics|reel-effects",
+                         "edit": "ai|light|captions", "captions_style": "auto|shadow|clean|bold|pill|grey|none",
                          "trim_pauses": true, "effects": ["pop-word", "grade:warm"], "keywords": ["Roth"], "sfx": false}}
                         -> 202 {"id", "status": "queued"}
 GET    /jobs/<id>       -> {"status": queued|processing|done|failed, "stage", "error", "metrics"}
-GET    /jobs/<id>/output-> the finished _effects.mp4
+GET    /jobs/<id>/output-> the finished video
+GET    /jobs/<id>/edl   -> the motion-graphics edit decision list
 DELETE /jobs/<id>
 GET    /health
 ```
@@ -69,7 +104,9 @@ own storage, then deletes the job.
    `RAILWAY_DOCKERFILE_PATH=services/reel-worker/Dockerfile`.
 3. Variables on the worker: `WORKER_KEY` (a long random secret) and
    `ANTHROPIC_API_KEY` (a reference to the app's, e.g. `${{Renom1.ANTHROPIC_API_KEY}}`). Optional:
-   `WORKER_CONCURRENCY` (default 1), `WHISPER_MODEL` (build-time, default `small`).
+   `WORKER_CONCURRENCY` (default 1), `WHISPER_MODEL` (build-time, default `small`),
+   `REEL_DIRECTOR_MODEL` (the motion-graphics editor, default `claude-opus-5-5`),
+   `REEL_DIRECTOR_TURNS` (default 10) and `REEL_DIRECTOR_BUDGET_SEC` (default 600) to bound planning.
 4. Give it a private domain (or public), and at least **2 GB RAM, 2+ vCPU**.
 5. Variables on the **Renom app**:
    - `REEL_WORKER_URL` – the worker's URL, e.g. `http://reel-worker.railway.internal:8080`

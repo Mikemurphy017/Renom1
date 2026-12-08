@@ -2,10 +2,11 @@
 Renom's video worker: a small job server around pipeline.process.
 
   GET    /health                      -> {"ok": true, ...}
-  POST   /jobs                        {"video_url": "...", "options": {captions_style, trim_pauses, effects[], keywords[], sfx}}
+  POST   /jobs                        {"video_url": "...", "options": {edit, engine, captions_style, trim_pauses, effects[], keywords[], sfx}}
                                       -> 202 {"id": "...", "status": "queued"}
   GET    /jobs/<id>                   -> {"id", "status": queued|processing|done|failed, "stage", "error", "metrics"}
-  GET    /jobs/<id>/output            -> the finished _effects.mp4 (once done)
+  GET    /jobs/<id>/output            -> the finished video (once done)
+  GET    /jobs/<id>/edl               -> the motion-graphics edit decision list (once done)
   DELETE /jobs/<id>                   -> removes the job and its files
 
 Every call but /health needs "Authorization: Bearer $WORKER_KEY". Jobs run one
@@ -100,7 +101,7 @@ def run_job(jid: str) -> None:
         opts = pipeline.Options.parse(job.get("options"))
         res = pipeline.process(src, work, opts, log, lambda s: update(jid, stage=s))
         res["metrics"]["steps"]["download"] = dl
-        update(jid, status="done", stage="done", output=res["output"], metrics=res["metrics"])
+        update(jid, status="done", stage="done", output=res["output"], edl=res.get("edl"), metrics=res["metrics"])
         try:
             os.remove(src)
         except OSError:
@@ -182,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "queued": work_q.qsize(), "jobs": len(jobs), "concurrency": CONCURRENCY})
         if not self.authed():
             return
-        m = re.match(r"^/jobs/([^/]+)(/output)?$", path)
+        m = re.match(r"^/jobs/([^/]+)(/output|/edl)?$", path)
         if not m:
             return self.send(404, {"error": "not found"})
         job = self.job(m.group(1))
@@ -190,6 +191,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not m.group(2):
             return self.send(200, public(job))
+        if m.group(2) == "/edl":
+            # The motion-graphics edit decision list (scene by scene), when that engine made the video.
+            if job.get("status") != "done" or not job.get("edl") or not os.path.exists(job["edl"]):
+                return self.send(404, {"error": "no edit decision list"})
+            return self.send(200, json.load(open(job["edl"])))
         if job.get("status") != "done" or not os.path.exists(job.get("output", "")):
             return self.send(409, {"error": "not ready"})
         size = os.path.getsize(job["output"])

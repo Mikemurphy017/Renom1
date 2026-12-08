@@ -1,0 +1,173 @@
+{
+ "input": "talk.mp4",
+ "output": "editorial-landscape-16x9.mp4",
+ "words": "talk.words.json",
+ "style": "contextual_editorial",
+ "scenes": [
+  {
+   "scene_id": "mixed",
+   "start": 0.4,
+   "end": 3.9,
+   "layout": "overlay",
+   "component": "mixed_type",
+   "position": "center-left",
+   "footage": {
+    "darken": 0.4
+   },
+   "params": {
+    "parts": [
+     {
+      "text": "most people get it",
+      "role": "italic",
+      "size": 64
+     },
+     {
+      "text": "WRONG",
+      "role": "heavy",
+      "size": 150
+     }
+    ],
+    "cues": [
+     1.45,
+     2.48
+    ]
+   }
+  },
+  {
+   "scene_id": "collage",
+   "start": 4.4,
+   "end": 8.0,
+   "layout": "overlay",
+   "component": "collage",
+   "params": {
+    "images": [
+     "ex1.png",
+     "ex2.png",
+     "ex3.png",
+     "ex4.png",
+     "ex5.png"
+    ]
+   }
+  },
+  {
+   "scene_id": "mosaic",
+   "start": 8.0,
+   "end": 10.0,
+   "component": "mosaic",
+   "params": {
+    "images": [
+     "ex1.png",
+     "ex2.png",
+     "ex3.png",
+     "ex4.png",
+     "ex5.png",
+     "ex1.png"
+    ]
+   }
+  },
+  {
+   "scene_id": "bw",
+   "start": 10.0,
+   "end": 12.0,
+   "layout": "talking_head",
+   "footage": {
+    "bw": true,
+    "blur": 6
+   }
+  },
+  {
+   "scene_id": "chat",
+   "start": 13.85,
+   "end": 17.5,
+   "layout": "overlay",
+   "component": "chat",
+   "position": "center-right",
+   "params": {
+    "messages": [
+     {
+      "from": "user",
+      "text": "Is my 401(k) taxed when I withdraw?",
+      "at": 14.0
+     },
+     {
+      "from": "ai",
+      "text": "Yes. Withdrawals are taxed as ordinary income.",
+      "at": 16.0
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "shot",
+   "start": 18.3,
+   "end": 20.8,
+   "layout": "overlay",
+   "component": "screenshot",
+   "params": {
+    "path": "screen.png",
+    "caption": "Sample planning dashboard"
+   }
+  },
+  {
+   "scene_id": "flow",
+   "start": 21.0,
+   "end": 27.0,
+   "layout": "full_screen",
+   "component": "flowchart",
+   "surface": "light",
+   "params": {
+    "nodes": [
+     {
+      "id": "s",
+      "label": "Retire"
+     },
+     {
+      "id": "a",
+      "label": "Map income"
+     },
+     {
+      "id": "b",
+      "label": "Roth conversions"
+     },
+     {
+      "id": "c",
+      "label": "Social Security timing"
+     }
+    ],
+    "edges": [
+     {
+      "from": "s",
+      "to": "a"
+     },
+     {
+      "from": "s",
+      "to": "b"
+     },
+     {
+      "from": "s",
+      "to": "c"
+     }
+    ],
+    "cues": [
+     21.2,
+     24.25,
+     25.92,
+     28.0
+    ]
+   }
+  },
+  {
+   "scene_id": "inset",
+   "start": 27.2,
+   "end": 30.4,
+   "layout": "overlay",
+   "component": "inset_video",
+   "position": "center-right",
+   "params": {
+    "path": "demo.mp4",
+    "label": "1:05 of raw footage",
+    "start_in": 2.0
+   }
+  }
+ ]
+}

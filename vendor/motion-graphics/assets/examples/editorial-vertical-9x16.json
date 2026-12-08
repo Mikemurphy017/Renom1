@@ -1,0 +1,228 @@
+{
+ "input": "talk.mp4",
+ "output": "editorial-vertical-9x16.mp4",
+ "words": "talk.words.json",
+ "style": "contextual_editorial",
+ "format": {
+  "aspect": "9:16"
+ },
+ "speaker_y": 0.52,
+ "tighten_pauses": {
+  "max_gap": 0.6,
+  "keep": 0.3
+ },
+ "cuts": [
+  [
+   13.4,
+   13.84
+  ],
+  [
+   17.73,
+   18.03
+  ]
+ ],
+ "approved_figures": [
+  {
+   "figure": "$300,000",
+   "hypothetical": true
+  },
+  {
+   "figure": "$700,000",
+   "hypothetical": true
+  },
+  {
+   "figure": "30%",
+   "hypothetical": true
+  }
+ ],
+ "scenes": [
+  {
+   "scene_id": "hook_word",
+   "start": 2.3,
+   "end": 3.95,
+   "component": "editorial_word",
+   "behind_subject": true,
+   "footage": {
+    "darken": 0.25
+   },
+   "purpose": "Make the key word of the hook the dominant visual, layered behind the speaker.",
+   "params": {
+    "text": "wrong",
+    "cues": [
+     2.48
+    ]
+   }
+  },
+  {
+   "scene_id": "reset",
+   "start": 5.55,
+   "end": 6.55,
+   "component": "interruption",
+   "purpose": "Narrative reset on the central figure.",
+   "params": {
+    "phrases": [
+     {
+      "text": "a million"
+     },
+     {
+      "text": "dollars"
+     }
+    ],
+    "cues": [
+     5.6,
+     6.08
+    ]
+   }
+  },
+  {
+   "scene_id": "ledger",
+   "start": 6.6,
+   "end": 12.4,
+   "layout": "overlay",
+   "component": "ledger",
+   "hypothetical": true,
+   "purpose": "Show balance vs spendable as the speaker draws the distinction.",
+   "params": {
+    "title": "Your 401(k)",
+    "stage_labels": [
+     "Balance",
+     "After tax"
+    ],
+    "rows": [
+     {
+      "label": "Balance",
+      "values": [
+       1000000,
+       1000000
+      ],
+      "format": "$0"
+     },
+     {
+      "label": "Taxes (illustrative)",
+      "values": [
+       0,
+       300000
+      ],
+      "format": "$0",
+      "bad": "up"
+     },
+     {
+      "label": "Spendable",
+      "values": [
+       1000000,
+       700000
+      ],
+      "format": "$0",
+      "bad": "down",
+      "total": true
+     }
+    ],
+    "cues": [
+     9.9
+    ],
+    "disclosure": "Hypothetical 30% effective tax rate. Actual taxes vary."
+   }
+  },
+  {
+   "scene_id": "prompt",
+   "start": 13.85,
+   "end": 17.4,
+   "layout": "overlay",
+   "component": "prompt_bar",
+   "purpose": "Make the viewer's question tangible.",
+   "params": {
+    "stages": [
+     {
+      "text": "How much of my 401(k)",
+      "at": 15.2
+     },
+     {
+      "text": "How much of my 401(k) do I actually keep?",
+      "at": 16.9
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "reject",
+   "start": 18.3,
+   "end": 20.6,
+   "layout": "overlay",
+   "component": "logos",
+   "purpose": "Reject the balance-only view.",
+   "params": {
+    "items": [
+     {
+      "text": "Balance",
+      "strike_at": 19.0
+     },
+     {
+      "text": "What you keep"
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "ch1",
+   "start": 24.2,
+   "end": 25.9,
+   "layout": "overlay",
+   "component": "chapter",
+   "params": {
+    "number": 1,
+    "title": "Map your income sources"
+   }
+  },
+  {
+   "scene_id": "ch2",
+   "start": 25.9,
+   "end": 27.95,
+   "layout": "overlay",
+   "component": "chapter",
+   "params": {
+    "number": 2,
+    "title": "Plan Roth conversions"
+   }
+  },
+  {
+   "scene_id": "ch3",
+   "start": 27.95,
+   "end": 30.4,
+   "layout": "overlay",
+   "component": "chapter",
+   "params": {
+    "number": 3,
+    "title": "Decide when to claim Social Security"
+   }
+  },
+  {
+   "scene_id": "comment",
+   "start": 30.8,
+   "end": 32.6,
+   "layout": "overlay",
+   "component": "prompt_bar",
+   "params": {
+    "variant": "comment",
+    "label": "Comment PLAN",
+    "stages": [
+     {
+      "text": "PLAN",
+      "at": 31.8
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "follow",
+   "start": 32.6,
+   "end": 34.2,
+   "layout": "overlay",
+   "component": "follow_card",
+   "params": {
+    "name": "Jordan Ellis, CFP\u00ae",
+    "handle": "@jordanellis",
+    "follow_at": 33.3
+   }
+  }
+ ]
+}

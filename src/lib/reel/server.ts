@@ -11,8 +11,11 @@ import type { ReelOptions } from "@/lib/types";
 
 /**
  * The automatic finish for every take, run by the reel worker
- * (services/reel-worker, built on vendor/reel-effects): pauses cut, captions,
- * and any chosen effects, placed from the words. Renom starts a job, the
+ * (services/reel-worker). Every take is edited by the motion-graphics skill
+ * (vendor/motion-graphics): Claude plans the beats, cuts, captions and
+ * data-accurate motion graphics, checks them and the engine renders the video.
+ * If that can't run, the worker falls back to the reel-effects recipe
+ * (vendor/reel-effects), so a video always comes back. Renom starts a job, the
  * worker downloads the take from a signed link, and when it's done the
  * finished MP4 is copied into Renom's storage and becomes the video's output.
  *
@@ -135,7 +138,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
     await saveJob(job); // the signed link needs the job to exist
     const w = await worker<{ id: string }>("/jobs", {
       method: "POST",
-      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name } }),
+      body: JSON.stringify({ video_url: sourceUrl(job), options: { engine: "motion-graphics", edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name } }),
     });
     job.workerId = w.id;
   }
@@ -144,7 +147,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
   return job;
 }
 
-const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", planning: "Planning your edit", rendering: "Adding captions, motion graphics and sound", copying: "Saving the finished video", done: "Done" };
+const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", planning: "Planning your edit", checking: "Checking every number and frame", previewing: "Reviewing the motion graphics", rendering: "Adding captions, motion graphics and sound", copying: "Saving the finished video", done: "Done" };
 export const stageText = (s?: string) => STAGE_TEXT[s ?? ""] ?? "Working on it";
 
 const busy = new Map<string, Promise<ReelJob | null>>();

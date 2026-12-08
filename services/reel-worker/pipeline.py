@@ -1,7 +1,13 @@
 """
-The processing recipe Renom runs on every recorded take, built on the vendored
-reel-effects scripts (vendor/reel-effects, MIT): cut the pauses, find the words,
-then render captions and any chosen effects in one pass.
+The processing recipe Renom runs on every recorded take.
+
+Every take is edited by the motion-graphics skill (vendor/motion-graphics, see
+director.py): Claude follows the skill to plan beats, cuts, captions and
+data-accurate motion graphics, checks the spec, previews it and the engine
+renders it. If that can't run (no ANTHROPIC_API_KEY, Claude or the engine
+fails), the take falls back to the reel-effects recipe below (vendor/reel-effects,
+MIT): cut the pauses, find the words, then render captions and any chosen
+effects in one pass, so the customer always gets a finished video.
 
 Effects are placed automatically from the transcript, so the advisor never
 times anything by hand. Only a curated, brand-safe set is allowed: logo-link
@@ -24,6 +30,8 @@ SCRIPTS = os.path.join(VENDOR, "scripts")
 
 CAPTION_STYLES = ("auto", "shadow", "clean", "bold", "pill", "grey", "none")
 EDIT_LEVELS = ("ai", "light", "captions")
+# "motion-graphics": the /motion-graphics skill edits the take (the default, every time). "reel-effects": the older effects recipe.
+ENGINES = ("motion-graphics", "reel-effects")
 GRADES = ("warm", "cool", "pop", "bw", "moody")
 
 # Effects an advisor can pick. Each is placed from the words on its own.
@@ -48,6 +56,7 @@ class Options:
     # "ai": Claude plans the whole edit (effects, captions, grade). "light": a few effects. "captions": no effects.
     edit: str = "ai"
     name: str = ""
+    engine: str = "motion-graphics"
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
@@ -75,7 +84,10 @@ class Options:
         if edit not in EDIT_LEVELS:
             raise JobError(f"edit must be one of {', '.join(EDIT_LEVELS)}")
         sfx = raw.get("sfx")
-        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80])
+        engine = str(raw.get("engine") or "motion-graphics").lower()
+        if engine not in ENGINES:
+            raise JobError(f"engine must be one of {', '.join(ENGINES)}")
+        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], engine)
 
 
 def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None) -> int:
@@ -187,7 +199,31 @@ def place_effects(words: list[dict], dur: float, opts: Options) -> list[dict]:
 # ── the whole run ──
 
 def process(src: str, work: str, opts: Options, log, stage) -> dict:
-    """Runs the recipe on src inside work/. Returns {output, metrics}."""
+    """Edits src inside work/: the motion-graphics skill, or the reel-effects recipe if it can't run. Returns {output, metrics}."""
+    if opts.engine == "motion-graphics":
+        import director
+
+        t_all = time.time()
+        try:
+            dur = probe_duration(src)
+            res = director.run(src, work, opts, log, stage, dur)
+            res["metrics"]["input_sec"] = round(dur, 2)
+            res["metrics"]["output_sec"] = round(probe_duration(res["output"]), 2)
+            res["metrics"]["total_sec"] = round(time.time() - t_all, 2)
+            return res
+        except Exception as e:  # never lose the customer's video: fall back to the effects recipe
+            log(f"Motion-graphics edit didn't finish ({e.__class__.__name__}: {str(e)[:300]}); using the effects recipe.")
+            res = process_effects(src, work, opts, log, stage)
+            res["metrics"]["engine"] = "reel-effects"
+            res["metrics"]["fallback"] = f"{e.__class__.__name__}: {str(e)[:200]}"
+            return res
+    res = process_effects(src, work, opts, log, stage)
+    res["metrics"]["engine"] = "reel-effects"
+    return res
+
+
+def process_effects(src: str, work: str, opts: Options, log, stage) -> dict:
+    """The reel-effects recipe on src inside work/. Returns {output, metrics}."""
     py = sys.executable
     env = dict(os.environ)
     metrics: dict = {"steps": {}}
