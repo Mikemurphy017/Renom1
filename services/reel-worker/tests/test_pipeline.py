@@ -77,7 +77,7 @@ class Planner(unittest.TestCase):
         }
         plan, kw, style = planner.clean_plan(raw, 16.0)
         names = [d["fx"] for d in plan]
-        self.assertEqual(style, "bold")
+        self.assertEqual(style, "shadow")  # the look sets the captions (cinematic by default)
         self.assertEqual(kw, ["Roth"])
         self.assertEqual(names[0], "moody")
         self.assertIn("split-headline", names)
@@ -105,6 +105,39 @@ class NewEffects(unittest.TestCase):
         self.assertEqual(by["duo-words"]["font"], "bold")
         self.assertIn("question-bar", by)
         self.assertIn("info-card", by)
+
+
+class Variety(unittest.TestCase):
+    def test_next_video_gets_a_different_look(self):
+        import random
+        import planner
+        for seed in range(30):
+            look = planner.choose_look({"looks": ["bold", "cinematic", "clean"]}, random.Random(seed))
+            self.assertNotIn(look, ("bold", "cinematic", "clean"))
+        self.assertGreater(len({planner.choose_look({}, random.Random(i)) for i in range(40)}), 4)
+
+    def test_the_look_sets_colour_captions_and_accent(self):
+        import planner
+        raw = {"effects": [{"fx": "info-card", "start": 1, "end": 3, "title": "Convert a slice"}, {"fx": "moody", "grade": "bw"}]}
+        plan, _, style = planner.clean_plan(raw, 16.0, "clean", WORDS)
+        self.assertEqual(style, "pill")
+        self.assertEqual([d for d in plan if d["fx"] == "moody"], [{"fx": "moody", "start": 0.0, "end": 16.0, "grade": "bright"}])
+        self.assertEqual(next(d for d in plan if d["fx"] == "info-card")["color"], "2F80ED")
+
+    def test_the_camera_keeps_moving_in_and_out(self):
+        import random
+        import planner
+        words = [W(f"w{i}." if i % 6 == 5 else f"w{i}", i * 0.45) for i in range(66)]   # ~30 seconds, a line every 2.7 s
+        for seed in range(5):
+            plan, _, _ = planner.clean_plan({"effects": []}, 30.0, "bold", words, random.Random(seed))
+            cams = sorted((d for d in plan if d["fx"] in planner.CAMERA), key=lambda d: d["start"])
+            self.assertGreaterEqual(len(cams), 5)
+            self.assertTrue({"punch-cut", "zoom-out", "lean-in"} & {d["fx"] for d in cams})
+            edges = [0.0] + [x for d in cams for x in (d["start"], d["end"])] + [29.0]
+            for a, b in zip(cams, cams[1:]):
+                self.assertLessEqual(a["end"], b["start"])          # never two camera moves at once
+            for i in range(0, len(edges) - 1, 2):
+                self.assertLess(edges[i + 1] - edges[i], 6.0)        # never still for long
 
 
 if __name__ == "__main__":

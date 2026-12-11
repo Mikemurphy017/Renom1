@@ -27,7 +27,7 @@ export const reelConfigured = () => !!URL_() && !!KEY();
 export const CAPTION_STYLES = ["auto", "shadow", "clean", "bold", "pill", "grey", "none"] as const;
 export const EDIT_LEVELS = ["ai", "light", "captions"] as const;
 export const AUTO_EFFECTS = ["pop-word", "lean-in", "slow-push", "spotlight"] as const;
-export const GRADES = ["warm", "cool", "pop", "bw", "moody"] as const;
+export const GRADES = ["warm", "cool", "pop", "bw", "moody", "film", "bright", "natural"] as const;
 export const DEFAULT_REEL: ReelOptions = { edit: "ai", captionsStyle: "auto", trimPauses: true, effects: [] };
 
 /** Only what the worker allows: never logo-link. */
@@ -111,6 +111,21 @@ async function worker<T>(p: string, init: RequestInit & { timeout?: number } = {
 
 // ── Jobs ──
 
+/** The looks and effects of the advisor's last few finished edits, newest first, so the next one looks different. */
+async function editHistory(userId: string): Promise<{ looks: string[]; effects: string[] }> {
+  const ids = (await readIndex(userId)).slice(0, 8);
+  const jobs = (await Promise.all(ids.map(getJob))).filter((j): j is ReelJob => !!j && j.status === "ready" && !!j.metrics);
+  jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const looks: string[] = [];
+  const effects: string[] = [];
+  for (const j of jobs.slice(0, 5)) {
+    const m = j.metrics as { look?: unknown; plan?: unknown };
+    if (typeof m.look === "string") looks.push(m.look);
+    if (Array.isArray(m.plan)) for (const d of m.plan) if (d && typeof (d as { fx?: unknown }).fx === "string") effects.push((d as { fx: string }).fx);
+  }
+  return { looks: looks.slice(0, 5), effects: effects.slice(0, 60) };
+}
+
 export async function startReel(user: User, b: { videoId?: unknown; sourceId?: unknown; options?: unknown }): Promise<ReelJob> {
   const sourceId = String(b.sourceId ?? "");
   if (!isStorageId(sourceId)) throw new ReelError("Save the take first.");
@@ -135,7 +150,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
     await saveJob(job); // the signed link needs the job to exist
     const w = await worker<{ id: string }>("/jobs", {
       method: "POST",
-      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name } }),
+      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name, history: await editHistory(user.id) } }),
     });
     job.workerId = w.id;
   }

@@ -26,6 +26,9 @@ CATALOG: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "crayon-write": ("A red crayon writes a word, then underlines it", "text (1-2 words)", ("text",)),
     "led-sign": ("Lights drop, a glowing LED sign types itself behind the person", "text (1-3 short lines with |)", ("text",)),
     "lean-in": ("A fast punch-in zoom on one stressed word", "zoom (1.2-1.6)", ()),
+    "punch-cut": ("A hard cut to a tighter shot, like a second camera angle, held for a line", "zoom (1.12-1.4), side (left|right|centre)", ()),
+    "zoom-out": ("Starts close on the face and pulls back to the wide shot (a reveal, a new point)", "zoom (1.2-1.6), speed (seconds for the pull, 0.4-1.5)", ()),
+    "drift": ("A slow steady zoom in or out over a longer stretch so the shot never sits still", "dir (in|out), zoom (1.06-1.2)", ()),
     "slow-push": ("A slow cinematic push-in with the background softening", "zoom (1.2-1.6)", ()),
     "spotlight": ("The room goes dark, the person stays lit; optional glowing word behind", "text (optional, 1 word)", ()),
     "locked-on": ("Corner brackets snap onto the face, camera follows", "text (short tag, optional)", ()),
@@ -58,9 +61,53 @@ CATALOG: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "topic-chip": ("A small pill with an icon and a word pops in above the head: what this part is about", "text (1-2 words), icon (dollar|chart|house|shield|calendar|clock|idea|check|people)", ("text",)),
     "slider-panel": ("A dark panel: 2-3 sliders glide to numbers the advisor says, counting up", "title (1-3 words), text (rows 'label::value' with |, values SAID in the video, e.g. 'Years::10|Tax bracket::12%'), max (the slider's full scale)", ("text",)),
 }
-CAMERA = {"lean-in", "slow-push", "spotlight", "locked-on"}
-OPTION_KEYS = {"label", "points", "icon", "accent", "outline", "max", "tag", "pill", "text", "lines", "hl", "issue", "title", "ticks", "sub", "event", "chip", "item", "others", "from", "to", "zoom", "color", "font", "grade", "keywords", "x", "y"}
+CAMERA = {"lean-in", "slow-push", "spotlight", "locked-on", "punch-cut", "zoom-out", "drift"}
+# Effects that take over the whole frame: nothing else (camera or graphic) runs with them.
+FRAME_FX = {"split-headline", "halftone-paper", "cover-star", "pause-point", "dot-reveal", "swipe", "timeline", "red-collage"}
+OPTION_KEYS = {"label", "points", "icon", "accent", "outline", "max", "tag", "pill", "text", "lines", "hl", "issue", "title", "ticks", "sub", "event", "chip", "item", "others", "from", "to", "zoom", "color", "font", "grade", "keywords", "x", "y", "side", "dir", "speed"}
 BANNED = re.compile(r"claude|anthropic|chatgpt|openai|gemini|instagram|tiktok|youtube|linkedin|followers?\b|views?\b|subscribe|guarantee|risk[- ]free|\beffects\b|reels?\b", re.I)
+
+# Every video gets one look, and an advisor's next video gets a different one. A look sets the colour, the
+# caption style, the accent colour, which graphics lead, and how the camera moves.
+LOOKS: dict[str, dict] = {
+    "cinematic": {"grade": "moody", "captions": "shadow", "accent": "C8524A",
+                  "feel": "dark and filmic, serious, confident; big serif and bold words, clean dark cards",
+                  "favour": ["duo-words", "huge-strike", "info-card", "question-bar", "slow-push", "drift"],
+                  "camera": ["slow-push", "punch-cut", "drift", "zoom-out"]},
+    "bold": {"grade": "pop", "captions": "bold", "accent": "FFD31A",
+             "feel": "high energy, punchy, bright yellow accents, fast cuts",
+             "favour": ["pop-word", "reject-stamp", "select-resize", "tape-label", "lean-in", "headline-box"],
+             "camera": ["lean-in", "punch-cut", "zoom-out", "punch-cut"]},
+    "editorial": {"grade": "warm", "captions": "clean", "accent": "D4A64A",
+                  "feel": "a warm magazine look: serif words, gold accents, handwritten touches",
+                  "favour": ["crayon-write", "duo-words", "halftone-paper", "the-bill", "cover-star", "topic-chip"],
+                  "camera": ["zoom-out", "slow-push", "drift", "punch-cut"]},
+    "clean": {"grade": "bright", "captions": "pill", "accent": "2F80ED",
+              "feel": "bright, modern and calm, like a polished app: tidy panels, checklists and numbers in blue",
+              "favour": ["info-card", "checklist", "apple-toggles", "slider-panel", "liquid-glass-graph", "topic-chip", "question-bar"],
+              "camera": ["punch-cut", "drift", "zoom-out", "lean-in"]},
+    "film": {"grade": "film", "captions": "shadow", "accent": "E8833A",
+             "feel": "teal and orange film colour, documentary feel, orange accents",
+             "favour": ["backdrop-word", "split-headline", "tier-list", "lineup", "duo-words", "timeline"],
+             "camera": ["zoom-out", "lean-in", "punch-cut", "slow-push"]},
+    "mono": {"grade": "bw", "captions": "shadow", "accent": "E22222",
+             "feel": "black and white with red accents: stark, dramatic, contrarian",
+             "favour": ["red-collage", "huge-strike", "pop-word", "reject-stamp", "duo-words", "countdown-flip"],
+             "camera": ["punch-cut", "lean-in", "punch-cut", "zoom-out"]},
+    "natural": {"grade": "natural", "captions": "grey", "accent": "1F9D74",
+                "feel": "natural and understated, trustworthy; few, well-chosen graphics, green accents",
+                "favour": ["topic-chip", "info-card", "slider-panel", "duo-words", "todo", "question-bar"],
+                "camera": ["drift", "punch-cut", "zoom-out", "slow-push"]},
+}
+ACCENT_KEY = {"info-card": "color", "question-bar": "color", "topic-chip": "color", "slider-panel": "color", "duo-words": "accent", "pop-word": "color"}
+
+
+def choose_look(history: dict | None, rng) -> str:
+    """A look this advisor hasn't had in their last few videos."""
+    recent = [x for x in (history or {}).get("looks", []) if x in LOOKS][:3]
+    pool = [k for k in LOOKS if k not in recent] or list(LOOKS)
+    return rng.choice(pool)
+
 
 SYSTEM = """You are a short-form video editor for financial advisors. You plan on-screen effects for one talking-head video, the way a skilled reel editor would, using only the effects listed. The advisor's credibility matters more than flash.
 
@@ -68,29 +115,40 @@ Rules:
 - Use the advisor's own words. Every on-screen word or line comes from, or closely follows, what they say at that moment.
 - Numbers: only ones they actually say. Never invent statistics, view counts, followers, returns or results.
 - Compliance: no promises or guarantees, no performance claims, no product, platform or company names, no mention of AI or editing tools.
-- House style (from the reference reel the studio chose): fast and polished. Something changes every 2.5 to 4 seconds; each effect lasts 1.2 to 2.5 seconds (a list or panel up to 4.5, halftone-paper up to 5), landing exactly on the spoken word. Nothing on screen stays the same for more than about 4 seconds. Never two big effects at the same time. The hook (first 1-2 seconds) gets a strong one, usually big words.
-- Graphics must never be hidden by the advisor: the renderer places every graphic in clear space around the person (beside the head, or in front of the chest with the captions below), so keep words short and panels compact. Favour bold words (duo-words, pop-word, backdrop-word, huge-strike, crayon-write) and quick punch-ins (lean-in) between them. When the advisor answers a question a client asks, open with question-bar. Use topic-chip when the topic shifts, info-card for a key idea with 2-3 points, slider-panel or liquid-glass-graph when they give numbers, checklist or apple-toggles for steps, tier-list for "the best option". End on the call to action with duo-words (outline true) or a headline.
-- Mix them up: don't repeat an effect more than twice. Lists of steps → checklist, todo or apple-toggles. A comparison or "the best" → tier-list. A myth or mistake → huge-strike or reject-stamp. A number they say → select-resize or liquid-glass-graph. A big statement → pop-word, red-collage, split-headline, cover-star or headline-box. Emphasis → lean-in.
+- Pace: fast and polished. Something changes every 2.5 to 4 seconds; each graphic lasts 1.2 to 2.5 seconds (a list or panel up to 4.5, halftone-paper up to 5), landing exactly on the spoken word. Never two graphics at the same time. The hook (first 1-2 seconds) gets a strong one.
+- Camera: the framing changes every 3 to 6 seconds through the whole video, never sitting still for long. Mix punch-cut (a hard cut closer, like a second camera; alternate side left/right/centre), zoom-out (pull back to wide on a new point or after a punch), lean-in (fast punch on a stressed word), slow-push (a build), and drift (slow zoom over a long stretch). Camera moves can run at the same time as graphics, but never two camera moves at once and none during split-headline, halftone-paper, cover-star, red-collage, swipe, timeline, dot-reveal or pause-point.
+- Graphics must never be hidden by the advisor: the renderer places every graphic in clear space around the person (beside the head, or in front of the chest with the captions below), so keep words short and panels compact. When the advisor answers a question a client asks, question-bar is a good opener. Use topic-chip when the topic shifts, info-card for a key idea with 2-3 points, slider-panel or liquid-glass-graph when they give numbers, checklist or apple-toggles for steps, tier-list for "the best option". End on the call to action with duo-words (outline true) or a headline.
+- Variety matters: every video must feel different from the advisor's last ones. Follow this video's look (below), lead with its favoured graphics, and don't use an effect more than twice. Lists of steps → checklist, todo or apple-toggles. A comparison or "the best" → tier-list. A myth or mistake → huge-strike or reject-stamp. A number they say → select-resize or liquid-glass-graph. A big statement → pop-word, red-collage, split-headline, cover-star or headline-box.
 - Leave the last 1 second clear. Captions are added separately: don't plan them.
 - Keep text short and readable on a phone: words in ALL CAPS only where the effect is a big word.
-- Also choose the caption style for the whole video. The house style is "shadow" (plain white heavy words with a soft shadow, 1-3 words, one key word on a brick-red box): use it unless the video clearly calls for another. Others: "clean" (white words, key words in gold serif italic), "bold" (one big word at a time), "pill" (short phrases on a dark pill), "grey" (small subtle subtitles). And a colour grade for the whole video: the house look is "moody" (warm, soft highlights, lifted blacks, gentle vignette); "warm", "cool", "pop", "bw" or "none" if the footage needs it."""
+- The colour grade and caption style are set by the look; don't plan them (no "moody" effect)."""
 
 
 def catalog_text(level: str) -> str:
-    rows = [f"- {k}: {d}. Options: {o or 'none'}" + (f". Required: {', '.join(r)}" if r else "") for k, (d, o, r) in CATALOG.items()]
+    rows = [f"- {k}: {d}. Options: {o or 'none'}" + (f". Required: {', '.join(r)}" if r else "") for k, (d, o, r) in CATALOG.items() if k != "moody"]
     pace = "Plan the full edit." if level == "full" else "Plan a light edit: only 3 to 5 effects in the whole video, the strongest moments."
     return "Effects you can use:\n" + "\n".join(rows) + "\n\n" + pace
 
 
-def ask_claude(words: list[dict], dur: float, level: str, name: str) -> dict:
+def look_text(look: str, history: dict | None) -> str:
+    L = LOOKS[look]
+    t = (f"This video's look: {look}: {L['feel']}. Lead with these graphics where they fit what's said: {', '.join(L['favour'])}. "
+         f"Favourite camera moves: {', '.join(dict.fromkeys(L['camera']))}.")
+    used = [x for x in (history or {}).get("effects", []) if x in CATALOG and x not in CAMERA]
+    if used:
+        common = sorted(set(used), key=lambda x: -used.count(x))[:10]
+        t += f" The advisor's recent videos already used: {', '.join(common)}. Use different graphics this time where you can (at most two of those)."
+    return t
+
+
+def ask_claude(words: list[dict], dur: float, level: str, name: str, look: str = "cinematic", history: dict | None = None) -> dict:
     import anthropic  # imported here so the worker runs without it when no key is set
 
     transcript = " ".join(f"[{w['s']:.1f}]{w['w']}" for w in words)
     prompt = (
         f"The video is {dur:.1f} seconds long. The advisor is {name or 'a financial advisor'}.\n"
-        f"Transcript, each word with its start time in seconds:\n{transcript}\n\n{catalog_text(level)}\n\n"
-        'Answer with JSON only: {"captions": "shadow|clean|bold|pill|grey", "grade": "moody|warm|cool|pop|bw|none", '
-        '"effects": [{"fx": "...", "start": 0.0, "end": 2.0, ...options}], "keywords": ["names and numbers to highlight in the captions"]}'
+        f"Transcript, each word with its start time in seconds:\n{transcript}\n\n{catalog_text(level)}\n\n{look_text(look, history)}\n\n"
+        'Answer with JSON only: {"effects": [{"fx": "...", "start": 0.0, "end": 2.0, ...options}], "keywords": ["names and numbers to highlight in the captions"]}'
     )
     client = anthropic.Anthropic()
     msg = client.messages.create(model=MODEL, max_tokens=4000, system=SYSTEM, messages=[{"role": "user", "content": prompt}])
@@ -101,7 +159,7 @@ def ask_claude(words: list[dict], dur: float, level: str, name: str) -> dict:
     return json.loads(m.group(0))
 
 
-def clean_plan(raw: dict, dur: float) -> tuple[list[dict], list[str], str | None]:
+def clean_plan(raw: dict, dur: float, look: str = "cinematic", words: list[dict] | None = None, rng=None) -> tuple[list[dict], list[str], str | None]:
     """Keeps only what's safe and drawable: known effects, required words given, no brands or invented metrics, no overlaps."""
     out: list[dict] = []
     for e in raw.get("effects") or []:
@@ -146,31 +204,97 @@ def clean_plan(raw: dict, dur: float) -> tuple[list[dict], list[str], str | None
             d.setdefault("event", "")
         out.append(d)
     out.sort(key=lambda d: d["start"])
+    kind = lambda d: "frame" if d["fx"] in FRAME_FX else "camera" if d["fx"] in CAMERA else "graphic"
+    clash = lambda a, b: not (a["start"] >= b["end"] or a["end"] <= b["start"]) and (kind(a) == kind(b) or "frame" in (kind(a), kind(b)))
     kept: list[dict] = []
     for d in out:
-        if d["fx"] != "moody" and any(k["fx"] != "moody" and not (d["start"] >= k["end"] or d["end"] <= k["start"]) for k in kept):
+        if d["fx"] == "moody":
+            continue  # the look sets the grade
+        if any(clash(d, k) for k in kept):
             continue
-        if sum(1 for k in kept if k["fx"] == d["fx"]) >= 2:
+        if sum(1 for k in kept if k["fx"] == d["fx"]) >= (3 if kind(d) == "camera" else 2):
             continue
         kept.append(d)
+    L = LOOKS.get(look) or LOOKS["cinematic"]
+    for d in kept:   # the look's accent colour on graphics that take one
+        key = ACCENT_KEY.get(d["fx"])
+        if key and not d.get(key):
+            d[key] = L["accent"]
+    kept += camera_pass(kept, words or [], dur, L, rng)
     order = lambda d: (0 if d["fx"] == "moody" else 1 if d["fx"] in CAMERA else 2, d["start"])
     kept.sort(key=order)
-    grade = str(raw.get("grade") or "").lower()
-    if grade in ("warm", "cool", "pop", "moody", "bw") and not any(d["fx"] == "moody" for d in kept):
-        kept.insert(0, {"fx": "moody", "start": 0.0, "end": round(dur, 2), "grade": grade})
+    kept.insert(0, {"fx": "moody", "start": 0.0, "end": round(dur, 2), "grade": L["grade"]})
     kw = [str(k)[:30] for k in (raw.get("keywords") or []) if isinstance(k, (str, int, float)) and not BANNED.search(str(k))][:12]
-    style = str(raw.get("captions") or "").lower()
-    return kept, kw, style if style in ("shadow", "clean", "bold", "pill", "grey") else None
+    return kept, kw, L["captions"]
 
 
-def plan_full_edit(words: list[dict], dur: float, level: str, name: str, log) -> tuple[list[dict], list[str], str | None] | None:
+def line_starts(words: list[dict]) -> list[float]:
+    """When each spoken line starts: after a full stop, a comma pause or a gap."""
+    out, prev = [], None
+    for w in words:
+        if prev is None or re.search(r"[.!?,;:]$", str(prev.get("w", ""))) or float(w["s"]) - float(prev.get("e", prev["s"])) > 0.3:
+            out.append(float(w["s"]))
+        prev = w
+    return out
+
+
+def camera_pass(plan: list[dict], words: list[dict], dur: float, L: dict, rng) -> list[dict]:
+    """Fill every stretch where the camera would sit still for more than ~4.5 seconds with a move from the look,
+    starting on a new line, so each video has its own rhythm of zooms in and out."""
+    import random
+    rng = rng or random.Random()
+    busy = sorted([(d["start"], d["end"]) for d in plan if d["fx"] in CAMERA or d["fx"] in FRAME_FX])
+    starts = line_starts(words) or [i * 3.5 for i in range(int(dur / 3.5) + 1)]
+    added: list[dict] = []
+    pool = list(L["camera"]); rng.shuffle(pool)
+    t, n, side = 0.0, 0, rng.choice(["left", "right"])
+    while t < dur - 2.0:
+        nxt = next((b for b in busy if b[1] > t), None)
+        if nxt and nxt[0] <= t + 0.1:
+            t = nxt[1] + 0.05
+            continue
+        room_end = min(nxt[0] - 0.1 if nxt else dur - 1.0, dur - 1.0)
+        cand = [x for x in starts if t <= x <= t + 2.5 and x < room_end - 1.2] or ([t] if room_end - t > 1.4 else [])
+        if not cand:
+            t = room_end + 0.2 if nxt else dur
+            continue
+        s0 = cand[0]
+        fx = pool[n % len(pool)]; n += 1
+        length = {"drift": rng.uniform(3.5, 5.5), "slow-push": rng.uniform(2.5, 4.0)}.get(fx, rng.uniform(1.6, 3.0))
+        nxt_line = next((x for x in starts if x > s0 + 1.4), None)
+        e0 = min(s0 + length, room_end, nxt_line + 0.05 if fx in ("punch-cut", "lean-in") and nxt_line and nxt_line < s0 + length else 1e9)
+        if e0 - s0 < 1.2:
+            t = s0 + 0.5
+            continue
+        d = {"fx": fx, "start": round(s0, 2), "end": round(e0, 2)}
+        if fx == "punch-cut":
+            d["zoom"] = round(rng.uniform(1.14, 1.32), 2); d["side"] = side; side = {"left": "right", "right": "centre", "centre": "left"}[side]
+        elif fx == "zoom-out":
+            d["zoom"] = round(rng.uniform(1.25, 1.45), 2); d["speed"] = round(rng.uniform(0.5, 1.1), 2)
+        elif fx == "lean-in":
+            d["zoom"] = round(rng.uniform(1.2, 1.4), 2)
+        elif fx == "drift":
+            d["dir"] = rng.choice(["in", "out"]); d["zoom"] = round(rng.uniform(1.07, 1.15), 2)
+        elif fx == "slow-push":
+            d["zoom"] = round(rng.uniform(1.2, 1.35), 2)
+        added.append(d); busy.append((s0, e0)); busy.sort()
+        t = e0 + rng.uniform(0.6, 2.2)   # a beat on the wide shot before the next move
+    return added
+
+
+def plan_full_edit(words: list[dict], dur: float, level: str, name: str, log, history: dict | None = None):
+    """Returns (plan, keywords, caption style, look name), or None to fall back to automatic placement."""
+    import random
     if not os.environ.get("ANTHROPIC_API_KEY") or len(words) < 6:
         return None
+    rng = random.Random()
+    look = choose_look(history, rng)
     try:
-        raw = ask_claude(words, dur, level, name)
-        plan, kw, style = clean_plan(raw, dur)
-        log(f"Planned {len(plan)} effects ({len(raw.get('effects') or [])} proposed), captions {style}.")
-        return (plan, kw, style) if plan else None
+        raw = ask_claude(words, dur, level, name, look, history)
+        plan, kw, style = clean_plan(raw, dur, look, words, rng)
+        cams = sum(1 for d in plan if d["fx"] in CAMERA)
+        log(f"Look '{look}': planned {len(plan)} effects ({len(raw.get('effects') or [])} proposed, {cams} camera moves), captions {style}.")
+        return (plan, kw, style, look) if plan else None
     except Exception as e:  # never block the video on the planner
         log(f"Planner failed ({e.__class__.__name__}: {str(e)[:200]}); using automatic placement.")
         return None

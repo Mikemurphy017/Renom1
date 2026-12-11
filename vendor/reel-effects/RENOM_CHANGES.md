@@ -24,3 +24,13 @@ parts the head would hide (plus anything touching them, like a crayon or a strik
 one to the clearest space around the person: beside the head, or in front of the chest just under the chin.
 Moved graphics over the body are drawn in front, and the captions drop below them (`c.cardbot`). Scatter and
 full-scene effects (`NO_MOVE`) are left alone. Tests: `services/reel-worker/tests/test_layout.py`.
+
+## Variety: looks, grades and camera moves (Dec 2026)
+- New camera moves: `punch-cut` (a hard cut to a tighter shot, left/right/centre, like a second camera),
+  `zoom-out` (starts close, pulls back to wide) and `drift` (a slow continuous zoom in or out).
+- New grades: `film` (teal and orange), `bright` (clean, airy) and `natural` (barely there); the `moody`
+  effect's vignette is lighter for bright and natural.
+- The worker's planner picks one of seven looks per video (cinematic, bold, editorial, clean, film, mono,
+  natural), each with its own grade, caption style, accent colour, lead graphics and camera moves, and avoids the
+  advisor's last three looks and their recently used graphics. A camera pass keeps the framing changing every few
+  seconds, starting moves on new spoken lines.

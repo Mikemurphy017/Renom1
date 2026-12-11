@@ -24,12 +24,12 @@ SCRIPTS = os.path.join(VENDOR, "scripts")
 
 CAPTION_STYLES = ("auto", "shadow", "clean", "bold", "pill", "grey", "none")
 EDIT_LEVELS = ("ai", "light", "captions")
-GRADES = ("warm", "cool", "pop", "bw", "moody")
+GRADES = ("warm", "cool", "pop", "bw", "moody", "film", "bright", "natural")
 
 # Effects an advisor can pick. Each is placed from the words on its own.
 AUTO_EFFECTS = ("pop-word", "lean-in", "slow-push", "spotlight", "grade")
 # Effects that may be given with explicit timing (API callers). Never logo-link.
-EXPLICIT_OK = {"duo-words", "info-card", "question-bar", "topic-chip", "slider-panel", "pop-word", "lean-in", "slow-push", "spotlight", "moody", "backdrop-word", "tape-label", "headline-box", "led-sign", "huge-strike", "crayon-write", "reject-stamp", "countdown-flip", "select-resize"}
+EXPLICIT_OK = {"punch-cut", "zoom-out", "drift", "duo-words", "info-card", "question-bar", "topic-chip", "slider-panel", "pop-word", "lean-in", "slow-push", "spotlight", "moody", "backdrop-word", "tape-label", "headline-box", "led-sign", "huge-strike", "crayon-write", "reject-stamp", "countdown-flip", "select-resize"}
 DISABLED = {"logo-link", "logo", "logos", "link"}
 
 
@@ -48,6 +48,8 @@ class Options:
     # "ai": Claude plans the whole edit (effects, captions, grade). "light": a few effects. "captions": no effects.
     edit: str = "ai"
     name: str = ""
+    # The advisor's recent edits, newest first, so this one looks different: {"looks": [...], "effects": [...]}.
+    history: dict = field(default_factory=dict)
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
@@ -75,7 +77,10 @@ class Options:
         if edit not in EDIT_LEVELS:
             raise JobError(f"edit must be one of {', '.join(EDIT_LEVELS)}")
         sfx = raw.get("sfx")
-        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80])
+        h = raw.get("history") if isinstance(raw.get("history"), dict) else {}
+        clip = lambda xs, n: [str(x)[:30].lower() for x in (xs if isinstance(xs, list) else []) if isinstance(x, str)][:n]
+        history = {"looks": clip(h.get("looks"), 10), "effects": clip(h.get("effects"), 60)}
+        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history)
 
 
 def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None) -> int:
@@ -232,10 +237,11 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
         t = time.time()
         import planner
 
-        got = planner.plan_full_edit(words, dur, "full" if opts.edit == "ai" else "light", opts.name, log)
+        got = planner.plan_full_edit(words, dur, "full" if opts.edit == "ai" else "light", opts.name, log, opts.history)
         metrics["steps"]["plan"] = round(time.time() - t, 2)
         if got:
-            fx_plan, kw, style = got
+            fx_plan, kw, style, look = got
+            metrics["look"] = look
             # Explicit choices win over the AI's: caption style, a grade, effects given with timing.
             if any(str(e).startswith("grade:") for e in opts.effects):
                 fx_plan = [d for d in fx_plan if d["fx"] != "moody"]

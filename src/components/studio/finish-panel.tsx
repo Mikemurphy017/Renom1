@@ -40,6 +40,9 @@ const GRADES: [string, string][] = [
   ["cool", "Cool"],
   ["pop", "Vivid"],
   ["moody", "Moody"],
+  ["film", "Film"],
+  ["bright", "Bright"],
+  ["natural", "Natural"],
   ["bw", "Black & white"],
 ];
 

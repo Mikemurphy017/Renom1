@@ -183,7 +183,7 @@ def place(c, im, cx, cy, scale=1.0, rot=0.0, alpha=1.0, behind=False, guard=Fals
 # If it then sits over the body it is drawn in front (never over the face) instead of behind.
 NO_MOVE = {'noise', 'orbit', 'shortcut-rain', 'fan-build', 'headline-wall', 'profile-wall', 'check-pills', 'phone-fan',
            'carousel-spin', 'halftone-paper', 'split-headline', 'logo-link', 'captions', 'pause-point', 'reel-frame',
-           'broll-split', 'rabbit-hole', 'place-in-grid', 'lean-in', 'slow-push', 'moody', 'swipe'}
+           'broll-split', 'rabbit-hole', 'place-in-grid', 'lean-in', 'slow-push', 'moody', 'swipe', 'punch-cut', 'zoom-out', 'drift'}
 
 
 def call_key(c):
@@ -323,6 +323,15 @@ def grade(img, kind='moody'):
     if kind == 'cool': return np.clip(img * np.float32([0.9, 1.0, 1.1]), 0, 1)
     if kind == 'pop':
         o = lum + (img - lum) * 1.35; return np.clip((o - 0.5) * 1.12 + 0.5, 0, 1)
+    if kind == 'film':   # Renom: teal shadows, orange skin, a filmic roll-off
+        o = lum + (img - lum) * 0.85
+        o = o + (1 - lum) * np.float32([-0.05, 0.02, 0.06]) + lum * np.float32([0.06, 0.02, -0.05])
+        return np.clip((o - 0.45) * 1.18 + 0.45, 0, 1) * 0.96 + 0.02
+    if kind == 'bright':   # Renom: clean and airy, lifted shadows, a touch of contrast
+        o = lum + (img - lum) * 1.08
+        return np.clip(np.power(np.clip(o, 0, 1), 0.88) * 1.02 + 0.015, 0, 1)
+    if kind == 'natural':   # Renom: barely there, a little contrast and warmth
+        return np.clip((img - 0.5) * 1.06 + 0.5 + np.float32([0.01, 0.0, -0.01]), 0, 1)
     # moody: a little darker, softer colour, teal shadows, warm highlights, gentle contrast
     o = lum + (img - lum) * 0.6
     o = np.power(np.clip(o, 0, 1), 1.3) * 0.88
@@ -452,6 +461,30 @@ def fx_lean_in(c, e):
     face_cam(c, 1 + (z - 1) * ease_out(c.lt / float(e.o.get('speed', 0.18))), 0.42)
 
 
+@effect('punch-cut', 'a hard cut to a tighter shot, like a second camera, held for the line')
+def fx_punch_cut(c, e):
+    """Renom: jump-cut framing. zoom 1.12-1.4; side left|right|centre shifts where the face sits."""
+    z = float(e.o.get('zoom', 1.22)); side = {'left': -1, 'right': 1}.get(str(e.o.get('side', '')).lower(), 0)
+    if z <= 1.002: return
+    cw = c.W / z
+    camera(c, z, c.fx - side * cw * 0.12, c.fy + (c.H / z) * (0.5 - 0.4))
+
+
+@effect('zoom-out', 'starts close on your face and pulls back to the wide shot')
+def fx_zoom_out(c, e):
+    """Renom: the opposite of a punch-in. zoom 1.2-1.6 at the start; speed is how long the pull takes."""
+    z = float(e.o.get('zoom', 1.4)); sp = float(e.o.get('speed', min(0.9, e.d * 0.6)))
+    face_cam(c, 1 + (z - 1) * (1 - ease_inout(c.lt / max(0.1, sp))), 0.42)
+
+
+@effect('drift', 'a slow, steady camera drift in or out over a stretch, so the shot is never still')
+def fx_drift(c, e):
+    """Renom: a gentle continuous zoom. dir in|out, zoom (the far end, 1.06-1.2)."""
+    z = float(e.o.get('zoom', 1.12)); p = clamp(c.lt / e.d)
+    k = p if str(e.o.get('dir', 'in')) == 'in' else 1 - p
+    face_cam(c, 1 + (z - 1) * k, 0.42)
+
+
 @effect('backdrop-word', 'a giant word drops in behind you')
 def fx_backdrop_word(c, e):
     word = e.o.get('text', 'CLAUDE')
@@ -524,8 +557,9 @@ def fx_bill(c, e):
 @effect('moody', 'a moody colour grade: darker, softer, teal shadows')
 def fx_moody(c, e):
     k = ramp(c, e, 0.35, 0)
-    c.img = c.img * (1 - k) + grade(c.img, e.o.get('grade', 'moody')) * k
-    vignette(c, 0.4 * k)
+    g = e.o.get('grade', 'moody')
+    c.img = c.img * (1 - k) + grade(c.img, g) * k
+    vignette(c, float(e.o.get('vignette', 0.12 if g in ('bright', 'natural') else 0.4)) * k)
 
 
 @effect('swipe', 'a before and after slider that sweeps across you')
