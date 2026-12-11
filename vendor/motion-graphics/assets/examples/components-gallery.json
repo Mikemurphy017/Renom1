@@ -1,0 +1,206 @@
+{
+ "input": "talk.mp4",
+ "output": "components-gallery.mp4",
+ "words": "talk.words.json",
+ "style": "financial_intelligence",
+ "captions": false,
+ "scenes": [
+  {
+   "scene_id": "compare",
+   "start": 0.3,
+   "end": 5.0,
+   "layout": "full_screen",
+   "component": "comparison",
+   "data_source": "illustrative layout test",
+   "params": {
+    "baseline": "Same $1,000,000 nest egg",
+    "left": {
+     "title": "Traditional 401(k)",
+     "value": "Taxed later",
+     "points": [
+      "Withdrawals taxed as income",
+      "RMDs start at 73"
+     ]
+    },
+    "right": {
+     "title": "Roth 401(k)",
+     "value": "Tax-free",
+     "points": [
+      "Qualified withdrawals tax-free",
+      "No RMDs"
+     ]
+    },
+    "highlight": "right",
+    "highlight_label": "Key difference",
+    "difference": "What you keep depends on when you pay the tax"
+   }
+  },
+  {
+   "scene_id": "bars",
+   "start": 5.0,
+   "end": 10.0,
+   "layout": "full_screen",
+   "component": "bar_chart",
+   "data_source": "user-supplied test data",
+   "params": {
+    "title": "Client assets by year ($M)",
+    "value_format": "$0M",
+    "data": [
+     {
+      "label": "2022",
+      "value": 180
+     },
+     {
+      "label": "2023",
+      "value": 260
+     },
+     {
+      "label": "2024",
+      "value": 330
+     },
+     {
+      "label": "2025",
+      "value": 560,
+      "highlight": true
+     }
+    ],
+    "source_note": "Source: firm records (test data)"
+   }
+  },
+  {
+   "scene_id": "line",
+   "start": 10.0,
+   "end": 15.5,
+   "layout": "full_screen",
+   "component": "line_chart",
+   "data_source": "user-supplied test data",
+   "params": {
+    "title": "Portfolio value",
+    "y_format": "$0K",
+    "points": [
+     {
+      "x": "2018",
+      "y": 120
+     },
+     {
+      "x": "2019",
+      "y": 150
+     },
+     {
+      "x": "2020",
+      "y": 140
+     },
+     {
+      "x": "2021",
+      "y": 210
+     },
+     {
+      "x": "2022",
+      "y": 190
+     },
+     {
+      "x": "2023",
+      "y": 260
+     },
+     {
+      "x": "2024",
+      "y": 310
+     }
+    ],
+    "source_note": "Test data"
+   }
+  },
+  {
+   "scene_id": "cards",
+   "start": 15.5,
+   "end": 20.5,
+   "layout": "full_screen",
+   "component": "cards",
+   "params": {
+    "title": "Three moves",
+    "items": [
+     {
+      "title": "Map income",
+      "body": "Know every source and when it starts."
+     },
+     {
+      "title": "Plan conversions",
+      "body": "Use low-income years for Roth conversions."
+     },
+     {
+      "title": "Time Social Security",
+      "body": "Decide when to claim."
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "flow",
+   "start": 20.5,
+   "end": 27.0,
+   "layout": "full_screen",
+   "component": "flowchart",
+   "params": {
+    "nodes": [
+     {
+      "id": "a",
+      "label": "Map income sources"
+     },
+     {
+      "id": "b",
+      "label": "Income gap before Social Security?",
+      "kind": "decision"
+     },
+     {
+      "id": "c",
+      "label": "Plan Roth conversions"
+     },
+     {
+      "id": "d",
+      "label": "Claim Social Security",
+      "kind": "end"
+     }
+    ],
+    "edges": [
+     {
+      "from": "a",
+      "to": "b"
+     },
+     {
+      "from": "b",
+      "to": "c",
+      "label": "Yes"
+     },
+     {
+      "from": "c",
+      "to": "d"
+     }
+    ]
+   }
+  },
+  {
+   "scene_id": "count",
+   "start": 27.2,
+   "end": 31.0,
+   "layout": "overlay",
+   "component": "counter",
+   "params": {
+    "value": "$1,000,000",
+    "label": "in your 401(k)"
+   }
+  },
+  {
+   "scene_id": "point",
+   "start": 31.0,
+   "end": 34.0,
+   "component": "callout",
+   "params": {
+    "label": "Speaker",
+    "target": [
+     0.5,
+     0.3
+    ]
+   }
+  }
+ ]
+}

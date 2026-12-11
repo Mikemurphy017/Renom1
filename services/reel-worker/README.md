@@ -7,7 +7,34 @@ It wraps [`vendor/reel-effects`](../../vendor/reel-effects) (MIT, see its
 uses FFmpeg, faster-whisper (words), OpenCV YuNet (face) and MediaPipe (the
 person's outline, so effects sit behind their head).
 
-## What it does to a take
+## The motion-graphics engine (the AI edit)
+
+Every AI edit (`edit: "ai"` or `"light"`) now goes through the
+[`motion-graphics`](../../vendor/motion-graphics) engine first (`mograph_engine.py`):
+
+1. `analyze.py` reads the trimmed take: loudness, sentences, pauses and where the face is.
+2. Claude (`REEL_PLANNER_MODEL`, default `claude-opus-5-5`) gets the engine's own
+   guide (SKILL.md, spec, design, captions and compliance references, prompt-cached)
+   plus Renom's rules, and writes the whole edit as a spec: beats, cuts, zooms in
+   and out every 3-6 s, captions, and graphics (kinetic type, counters, comparisons,
+   charts, timelines, checklists, flowcharts, editorial words behind the speaker…).
+3. The spec is cleaned before use, because nobody reviews it: Renom sets the paths,
+   no outside media (images, logos, screenshots, other videos, handles), no
+   platform or brand names, and `approved_figures` is always empty, so a number
+   can only appear if the advisor says it.
+4. `mograph.py check` runs. Errors, or a graphic over the face, go back to Claude
+   for one revision; scenes that still fail are dropped.
+5. `mograph.py render` makes the video, with an edit decision list and QC report beside it.
+
+The style rotates across the seven presets (executive minimalist, financial
+intelligence, cinematic editorial, high-retention social, contextual editorial,
+sage proof, grid stack) and skips the advisor's last three, so videos in a row
+look different. A `grade:` effect colours the footage first (baked into a LUT, so
+the graphics keep their colours). Explicitly picked effects (`pop-word` etc.),
+`REEL_ENGINE=effects`, no `ANTHROPIC_API_KEY`, or **any failure** use the
+reel-effects engine described below instead; the reason is in `metrics.fallback`.
+
+## What it does to a take (the reel-effects engine)
 
 1. **Trim pauses** (`trim.py`): jump cuts on silences over 0.4 s, keeping a short breath.
 2. **Words** (`words.py`): faster-whisper `small`, int8, on CPU.
@@ -91,6 +118,10 @@ A 26 s vertical (1080×1920, 30 fps) talking-head take, 4 vCPU, `OMP_NUM_THREADS
 The take came out at 16.7 s (9.3 s of pauses removed). Render time scales with
 the finished length: roughly 3× real time for captions only, 5× with effects.
 Image size is about 2.7 GB (most of it MediaPipe, OpenCV and the whisper model).
+
+A 30 s take through the motion-graphics engine (6 scenes, one revision round,
+film grade, 4 vCPU): trim 26 s, words 12 s, analysis + spec + render 67 s
+(not counting Claude's answer time); peak memory 768 MB.
 
 ## Tests
 

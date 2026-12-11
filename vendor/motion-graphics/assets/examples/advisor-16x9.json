@@ -1,0 +1,137 @@
+{
+ "input": "talk.mp4",
+ "output": "advisor-16x9.mp4",
+ "words": "talk.words.json",
+ "style": "executive_minimalist",
+ "brand": {
+  "logo": "logo.png"
+ },
+ "tighten_pauses": {
+  "max_gap": 0.6,
+  "keep": 0.3
+ },
+ "cuts": [
+  [
+   13.4,
+   13.84
+  ],
+  [
+   17.73,
+   18.03
+  ]
+ ],
+ "captions": {
+  "style": "highlight"
+ },
+ "logo": {
+  "position": "top-right"
+ },
+ "scenes": [
+  {
+   "scene_id": "hook",
+   "start": 0.4,
+   "end": 4.1,
+   "layout": "overlay",
+   "component": "kinetic_text",
+   "purpose": "Open on the promise of a common mistake so the viewer stays for the reveal.",
+   "params": {
+    "kicker": "Retirement",
+    "text": "What most people get wrong",
+    "emphasis": [
+     "wrong"
+    ],
+    "cues": [
+     1.45
+    ]
+   }
+  },
+  {
+   "scene_id": "balance_vs_spendable",
+   "start": 5.35,
+   "end": 12.2,
+   "layout": "full_screen",
+   "component": "number_decomposition",
+   "purpose": "Separate account balance from spendable wealth - the core idea of the video.",
+   "accuracy_notes": "No tax rate stated; conceptual split only, no proportional bar.",
+   "params": {
+    "total": {
+     "label": "401(k) balance",
+     "display": "$1,000,000",
+     "amount": 1000000
+    },
+    "parts": [
+     {
+      "label": "Potential taxes",
+      "amount": null
+     }
+    ],
+    "result": {
+     "label": "Spendable after tax"
+    },
+    "cues": [
+     5.6,
+     6.6,
+     7.7,
+     9.9
+    ]
+   }
+  },
+  {
+   "scene_id": "speaker_intro",
+   "start": 13.85,
+   "end": 17.4,
+   "layout": "overlay",
+   "component": "lower_third",
+   "purpose": "Identify the speaker once attention is earned.",
+   "params": {
+    "name": "Jordan Ellis, CFP\u00ae",
+    "title": "Wealth Advisor"
+   },
+   "zoom": {
+    "scale": 1.12
+   }
+  },
+  {
+   "scene_id": "what_you_keep",
+   "start": 18.3,
+   "end": 20.6,
+   "layout": "talking_head",
+   "zoom": {
+    "scale": 1.15
+   },
+   "purpose": "Punch in on the turn of the argument; speaker carries it."
+  },
+  {
+   "scene_id": "three_moves",
+   "start": 20.9,
+   "end": 30.6,
+   "layout": "split_screen",
+   "component": "checklist",
+   "purpose": "Three actionable steps revealed as each is named.",
+   "params": {
+    "title": "Three moves before you retire",
+    "items": [
+     "Map your income sources",
+     "Plan your Roth conversions",
+     "Decide when to claim Social Security"
+    ],
+    "cues": [
+     24.25,
+     25.92,
+     28.0
+    ]
+   }
+  },
+  {
+   "scene_id": "cta",
+   "start": 30.8,
+   "end": 34.28,
+   "component": "end_card",
+   "purpose": "Close with the speaker's own call to action.",
+   "params": {
+    "headline": "Let's run your numbers",
+    "button": "Book a call"
+   }
+  }
+ ]
+}

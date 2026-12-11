@@ -191,6 +191,19 @@ def place_effects(words: list[dict], dur: float, opts: Options) -> list[dict]:
 
 # ── the whole run ──
 
+def use_motion_graphics(opts: Options, words: list[dict]) -> bool:
+    """The AI edit uses the motion-graphics engine unless the advisor picked effects by hand."""
+    if opts.edit not in ("ai", "light") or not words or os.environ.get("REEL_ENGINE", "motion-graphics") == "effects":
+        return False
+    if any(not str(e).startswith("grade") for e in opts.effects):
+        return False
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return False
+    import mograph_engine
+
+    return mograph_engine.available()
+
+
 def process(src: str, work: str, opts: Options, log, stage) -> dict:
     """Runs the recipe on src inside work/. Returns {output, metrics}."""
     py = sys.executable
@@ -230,6 +243,29 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
             log(f"No words found ({e}); captions skipped.")
         metrics["steps"]["transcribe"] = round(time.time() - t, 2)
 
+    out = os.path.join(work, "take_effects.mp4")
+    if use_motion_graphics(opts, words):
+        # The motion-graphics engine first; on any failure, the reel-effects engine below.
+        stage("planning")
+        t = time.time()
+        try:
+            import mograph_engine
+
+            grade = next((str(e).split(":", 1)[1] if ":" in str(e) else "warm" for e in opts.effects if str(e).startswith("grade")), None)
+            src_mg = mograph_engine.grade_footage(cur, grade, work, SCRIPTS) if grade in GRADES else cur
+            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light")
+            peak = max(peak, got.pop("peak_mb", 0))
+            metrics.update(got)
+            metrics["steps"]["render"] = round(time.time() - t, 2)
+            metrics["captions_style"] = opts.captions_style
+            metrics["total_sec"] = round(time.time() - t_all, 2)
+            metrics["peak_mb"] = peak
+            metrics["words"] = len(words)
+            return {"output": out, "metrics": metrics}
+        except Exception as e:  # noqa: BLE001 - any failure falls back to the other engine
+            log(f"Motion graphics failed ({type(e).__name__}: {str(e)[:200]}); using the effects engine.")
+            metrics["fallback"] = f"{type(e).__name__}: {str(e)[:200]}"
+
     plan = None
     if opts.edit in ("ai", "light") and words:
         # The AI edit: Claude plans effects, caption style and grade from the words.
@@ -264,7 +300,6 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
     if not words:
         plan = [d for d in plan if d["fx"] != "captions"]
     metrics["plan"] = plan
-    out = os.path.join(work, "take_effects.mp4")
     if plan:
         stage("rendering")
         t = time.time()

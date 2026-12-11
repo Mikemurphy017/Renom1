@@ -1,0 +1,133 @@
+{
+ "input": "talk.mp4",
+ "output": "vertical-9x16.mp4",
+ "words": "talk.words.json",
+ "style": "financial_intelligence",
+ "format": {
+  "aspect": "9:16"
+ },
+ "brand": {
+  "logo": "logo.png"
+ },
+ "tighten_pauses": {
+  "max_gap": 0.6,
+  "keep": 0.3
+ },
+ "cuts": [
+  [
+   13.4,
+   13.84
+  ],
+  [
+   17.73,
+   18.03
+  ]
+ ],
+ "approved_figures": [
+  {
+   "figure": "30%",
+   "hypothetical": true
+  },
+  {
+   "figure": "$300,000",
+   "hypothetical": true
+  }
+ ],
+ "scenes": [
+  {
+   "scene_id": "hook",
+   "start": 0.4,
+   "end": 4.1,
+   "component": "kinetic_text",
+   "layout": "overlay",
+   "params": {
+    "text": "What most people get wrong about retirement",
+    "emphasis": [
+     "wrong"
+    ],
+    "cues": [
+     1.45
+    ]
+   }
+  },
+  {
+   "scene_id": "decomp_numeric",
+   "start": 5.35,
+   "end": 12.6,
+   "layout": "full_screen",
+   "component": "number_decomposition",
+   "hypothetical": true,
+   "params": {
+    "total": {
+     "label": "401(k) balance",
+     "display": "$1,000,000",
+     "amount": 1000000
+    },
+    "parts": [
+     {
+      "label": "Illustrative taxes",
+      "amount": 300000
+     }
+    ],
+    "result": {
+     "label": "Illustrative remaining"
+    },
+    "disclosure": "Hypothetical 30% effective tax rate. Actual taxes vary.",
+    "cues": [
+     5.6,
+     6.6,
+     7.7,
+     9.9
+    ]
+   }
+  },
+  {
+   "scene_id": "define",
+   "start": 13.85,
+   "end": 17.4,
+   "layout": "overlay",
+   "component": "definition",
+   "params": {
+    "term": "Ordinary income",
+    "part": "tax term",
+    "definition": "Taxed at your regular income tax rates, not capital gains rates."
+   }
+  },
+  {
+   "scene_id": "timeline",
+   "start": 20.9,
+   "end": 30.6,
+   "layout": "split_screen",
+   "component": "timeline",
+   "params": {
+    "title": "Before you retire",
+    "items": [
+     {
+      "label": "Map income sources"
+     },
+     {
+      "label": "Plan Roth conversions"
+     },
+     {
+      "label": "Decide when to claim Social Security"
+     }
+    ],
+    "cues": [
+     24.25,
+     25.92,
+     28.0
+    ]
+   }
+  },
+  {
+   "scene_id": "cta",
+   "start": 30.8,
+   "end": 34.28,
+   "component": "end_card",
+   "params": {
+    "headline": "Let's run your numbers",
+    "button": "Book a call"
+   }
+  }
+ ]
+}

@@ -7,3 +7,5 @@ pillow==13.0.0
 mediapipe==1.2.3
 faster-whisper==1.2.1
 anthropic==2.16.0
+# Subject masking for the motion-graphics engine (vendor/motion-graphics).
+ai-edge-litert==2.4.1

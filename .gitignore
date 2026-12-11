@@ -48,3 +48,7 @@ next-env.d.ts
 /.models
 .claude/worktrees/
 .test/
+
+# Python caches
+__pycache__/
+*.pyc

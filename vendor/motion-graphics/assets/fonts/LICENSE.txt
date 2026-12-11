@@ -1,0 +1,5 @@
+Inter and Inter Display (c) The Inter Project Authors; Poppins (c) Indian Type Foundry.
+Both are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org), which allows bundling and embedding.
+Bodoni Moda (c) The Bodoni Moda Project Authors; Playfair Display (c) The Playfair Display Project Authors; IBM Plex Mono (c) IBM Corp.
+All three are licensed under the SIL Open Font License 1.1. They were converted unmodified from the official @fontsource npm packages (WOFF to TTF).
+Montserrat ExtraBold and Black (c) The Montserrat Project Authors; SIL Open Font License 1.1. Converted unmodified (latin subset) from the official @fontsource/montserrat npm package (WOFF to TTF).

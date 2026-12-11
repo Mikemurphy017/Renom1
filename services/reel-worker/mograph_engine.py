@@ -1,0 +1,289 @@
+"""
+The motion-graphics engine for Renom's AI edit (vendor/motion-graphics).
+
+Claude reads the transcript and the take's analysis, writes an edit spec in the
+motion-graphics format (beats, zooms, captions, data-accurate graphics), the
+engine checks it, Claude fixes what the check flags, and mograph.py renders it.
+
+This runs with no human review, so the spec is cleaned before it is used:
+no outside media (images, logos, screenshots, other videos), no handles or
+brand names, only figures the advisor actually says, and the source aspect.
+Anything that still fails raises EngineError, and the pipeline falls back to
+the reel-effects engine.
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+
+MG_DIR = os.environ.get("MOGRAPH_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "motion-graphics"))
+MG_SCRIPTS = os.path.join(MG_DIR, "scripts")
+MODEL = os.environ.get("REEL_PLANNER_MODEL", "claude-opus-5-5")
+
+STYLES = ("executive_minimalist", "financial_intelligence", "cinematic_editorial", "high_retention_social", "contextual_editorial", "sage_proof", "grid_stack")
+STYLE_REFS = {"contextual_editorial": "style-contextual-editorial.md", "sage_proof": "style-social-reels.md", "grid_stack": "style-social-reels.md"}
+
+# Components that need the creator's own media, handles or third-party marks.
+NO_MEDIA = {"image", "screenshot", "collage", "mosaic", "inset_video", "polaroids", "logos", "proof_frame", "follow_card"}
+CAPTION_MAP = {"shadow": "highlight", "bold": "box", "pill": "box", "clean": "plain", "grey": "plain"}
+TOP_KEYS = {"style", "brand", "tighten_pauses", "cuts", "zooms", "captions", "transitions", "disclosures", "scenes", "canvas"}
+SCENE_KEYS = {"scene_id", "start", "end", "layout", "component", "params", "purpose", "accuracy_notes", "zoom", "position", "speaker_side", "transition", "behind_subject", "hypothetical", "surface", "footage"}
+FOOTAGE_KEYS = {"bw", "blur", "darken", "invert"}  # looks on the speaker footage, never other media
+MEDIA_PATH = re.compile(r"\.(png|jpe?g|gif|webp|svg|mp4|mov|m4v|webm|mp3|wav|m4a|ttf|otf)$|^(https?:|/|\.\./)", re.I)
+
+RENOM_RULES = """
+## Renom back end: rules that override anything above
+
+You are running inside Renom's automated editing back end. Nobody reviews your
+spec before it renders, and you cannot run commands, view stills or ask
+questions. The engine checks your spec and will send you its findings once.
+
+- Answer with the spec as one JSON object and nothing else. Leave out input,
+  output, words, format and logo: Renom fills those in. Keep the source aspect.
+- There is no outside media. Never use image, screenshot, collage, mosaic,
+  inset_video, polaroids, logos, proof_frame or follow_card, and never give a
+  file path or URL anywhere.
+- approved_figures is always empty and there is no data_source. Put a number on
+  screen only if the advisor says it. Never invent statistics, returns or rates.
+- Never name a platform, app, AI tool or company (no social networks, no
+  "followers", "views" or "subscribe"), and never promise results or call
+  anything guaranteed or risk free. The compliance rules above apply in full.
+- Use the advisor's name only as given; no handles, phone numbers or web addresses.
+- Every viewer has seen the advisor's last videos: make this one look different.
+  Move the camera every 3 to 6 seconds with zooms (mode cut, smooth, or out for a
+  pull-back) and give each beat its own treatment.
+- Keep graphics off the face: prefer position "auto", and use behind_subject only
+  for big type that should sit behind the speaker.
+"""
+
+
+class EngineError(Exception):
+    pass
+
+
+def available() -> bool:
+    return os.path.isfile(os.path.join(MG_SCRIPTS, "mograph.py"))
+
+
+def choose_style(history: dict | None, rng: random.Random | None = None) -> str:
+    rng = rng or random.Random()
+    recent = [s for s in (history or {}).get("looks", []) if s in STYLES][:3]
+    pool = [s for s in STYLES if s not in recent] or list(STYLES)
+    return rng.choice(pool)
+
+
+def _read(name: str) -> str:
+    with open(os.path.join(MG_DIR, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def system_prompt() -> str:
+    parts = [_read("SKILL.md")] + [_read(os.path.join("references", r)) for r in ("spec.md", "design.md", "captions.md", "compliance.md")]
+    return "\n\n---\n\n".join(parts) + "\n\n" + RENOM_RULES
+
+
+def write_words(words: list[dict], path: str) -> None:
+    json.dump({"words": [{"word": w["w"], "start": round(float(w["s"]), 3), "end": round(float(w["e"]), 3)} for w in words if str(w.get("w", "")).strip()]}, open(path, "w"))
+
+
+def _strings(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _strings(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _strings(x)
+
+
+def _no_paths(v):
+    """Drops every value that names a file or a URL."""
+    if isinstance(v, dict):
+        return {k: _no_paths(x) for k, x in v.items() if not (isinstance(x, str) and MEDIA_PATH.search(x.strip())) and k not in ("path", "src", "url", "logo", "image", "music")}
+    if isinstance(v, list):
+        return [_no_paths(x) for x in v if not (isinstance(x, str) and MEDIA_PATH.search(x.strip()))]
+    return v
+
+
+def sanitize(raw: dict, style: str, captions_style: str, paths: dict) -> dict:
+    """Turns Claude's spec into one that is safe to render unreviewed."""
+    from planner import BANNED
+
+    if not isinstance(raw, dict):
+        raise EngineError("the spec is not an object")
+    spec = {k: _no_paths(v) for k, v in raw.items() if k in TOP_KEYS}
+    spec["style"] = style  # the rotation picks the style, so videos in a row look different
+    if isinstance(spec.get("brand"), dict):
+        spec["brand"] = {k: v for k, v in spec["brand"].items() if k in ("accent", "colors", "palette") and not isinstance(v, dict)}
+    else:
+        spec.pop("brand", None)
+    if isinstance(spec.get("canvas"), dict) and any(MEDIA_PATH.search(s) for s in _strings(raw.get("canvas"))):
+        spec.pop("canvas")
+    scenes = []
+    for s in raw.get("scenes") or []:
+        if not isinstance(s, dict) or s.get("component") in NO_MEDIA or s.get("data_source"):
+            continue
+        s = {k: _no_paths(v) for k, v in s.items() if k in SCENE_KEYS}
+        if isinstance(s.get("footage"), dict):
+            s["footage"] = {k: v for k, v in s["footage"].items() if k in FOOTAGE_KEYS and isinstance(v, (bool, int, float))}
+        else:
+            s.pop("footage", None)
+        if any(BANNED.search(t) for t in _strings(s.get("params"))):
+            continue
+        try:
+            s["start"], s["end"] = round(float(s["start"]), 3), round(float(s["end"]), 3)
+        except (KeyError, TypeError, ValueError):
+            continue
+        s["scene_id"] = re.sub(r"[^\w-]", "_", str(s.get("scene_id") or f"s{len(scenes) + 1}"))[:40]
+        scenes.append(s)
+    spec["scenes"] = scenes
+    if captions_style == "none":
+        spec["captions"] = False
+    elif captions_style in CAPTION_MAP:
+        cap = spec.get("captions") if isinstance(spec.get("captions"), dict) else {}
+        spec["captions"] = {**cap, "style": CAPTION_MAP[captions_style]}
+    spec["approved_figures"] = []
+    spec.update(paths)
+    return spec
+
+
+def grade_footage(cur: str, kind: str, work: str, effects_scripts: str) -> str:
+    """Colours the speaker footage with a reel-effects grade before any graphics go on.
+    The grade is a per-pixel colour map, so it is baked into a 3D LUT and ffmpeg applies it."""
+    import numpy as np
+
+    sys.path.insert(0, effects_scripts)
+    try:
+        from fx import grade
+    finally:
+        sys.path.remove(effects_scripts)
+    n = 33
+    r = np.linspace(0, 1, n, dtype=np.float32)
+    b, g, red = np.meshgrid(r, r, r, indexing="ij")  # .cube order: red changes fastest
+    rgb = grade(np.stack([red, g, b], -1).reshape(1, -1, 3), kind).reshape(-1, 3)
+    cube = os.path.join(work, f"grade_{kind}.cube")
+    with open(cube, "w") as f:
+        f.write(f"LUT_3D_SIZE {n}\n" + "".join(f"{x:.5f} {y:.5f} {z:.5f}\n" for x, y, z in rgb))
+    out = os.path.join(work, "take_graded.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", cur, "-vf", f"lut3d=file={cube}", "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
+    return out
+
+
+ISSUE = re.compile(r"^\s*\[(ERROR|WARN )\]\s*([^:]+):\s*(.*)$")
+
+
+def check(spec_path: str) -> list[dict]:
+    out = subprocess.run([sys.executable, os.path.join(MG_SCRIPTS, "mograph.py"), "check", spec_path], capture_output=True, text=True, cwd=MG_SCRIPTS)
+    issues = [{"severity": m.group(1).strip().lower(), "scene": m.group(2).strip(), "message": m.group(3).strip()} for m in map(ISSUE.match, (out.stdout + out.stderr).splitlines()) if m]
+    if out.returncode and not any(i["severity"] == "error" for i in issues):
+        tail = (out.stdout + out.stderr).strip().splitlines()
+        issues.append({"severity": "error", "scene": "-", "message": tail[-1] if tail else "the check failed"})
+    return issues
+
+
+def needs_revision(issues: list[dict]) -> bool:
+    return any(i["severity"] == "error" or "face" in i["message"].lower() for i in issues)
+
+
+def parse_json(text: str) -> dict:
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise EngineError("no JSON in the spec")
+    return json.loads(m.group(0))
+
+
+class Writer:
+    """One conversation with Claude: the first spec, then one revision."""
+
+    def __init__(self, style: str):
+        import anthropic  # imported here so the worker runs without it when no key is set
+
+        self.client = anthropic.Anthropic(timeout=600.0)
+        self.system = [{"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}}]
+        self.messages: list[dict] = []
+        self.style = style
+
+    def ask(self, text: str) -> dict:
+        self.messages.append({"role": "user", "content": text})
+        with self.client.messages.stream(model=MODEL, max_tokens=32000, system=self.system, messages=self.messages, thinking={"type": "adaptive"}, output_config={"effort": "high"}) as stream:
+            msg = stream.get_final_message()
+        if msg.stop_reason == "refusal":
+            raise EngineError("the spec request was declined")
+        if msg.stop_reason == "max_tokens":
+            raise EngineError("the spec was cut off")
+        self.messages.append({"role": "assistant", "content": msg.content})
+        return parse_json("".join(b.text for b in msg.content if b.type == "text"))
+
+
+def first_prompt(words: list[dict], dur: float, name: str, style: str, analysis: dict, history: dict | None, level: str = "full") -> str:
+    transcript = " ".join(f"[{w['s']:.2f}]{w['w']}" for w in words)
+    used = sorted({e for e in (history or {}).get("effects", []) if e})
+    ref = f"\n\nStyle reference for {style}:\n{_read(os.path.join('references', STYLE_REFS[style]))}" if style in STYLE_REFS else ""
+    return (
+        f"Edit this take. It is {dur:.1f} seconds long, already cut of long pauses. The advisor is {name or 'a financial advisor'}.\n"
+        f"Use the {style} style.{ref}\n\n"
+        + ("Keep this edit light: captions, camera moves and at most three graphics.\n\n" if level == "light" else "")
+        + f"Analysis of the take (media, loudness, faces, sentences):\n{json.dumps(analysis)[:12000]}\n\n"
+        f"Transcript, each word with its start time in seconds:\n{transcript}\n\n"
+        + (f"The advisor's last videos used these graphics: {', '.join(used[:40])}. Use different ones where the story allows.\n\n" if used else "")
+        + "Answer with the spec JSON only."
+    )
+
+
+def revise_prompt(issues: list[dict]) -> str:
+    lines = "\n".join(f"- [{i['severity']}] {i['scene']}: {i['message']}" for i in issues if i["severity"] in ("error", "warn"))
+    return f"The engine's check found these problems:\n{lines}\n\nFix every error and every graphic that covers the face, keep what works, and answer with the whole corrected spec JSON only."
+
+
+def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full") -> dict:
+    """Writes, checks and renders a motion-graphics edit of cur into out. Returns metrics."""
+    style = choose_style(history)
+    words_path = os.path.join(work, "mg.words.json")
+    write_words(words, words_path)
+    py = sys.executable
+    analysis_path = os.path.join(work, "mg.analysis.json")
+    run_tracked([py, os.path.join(MG_SCRIPTS, "analyze.py"), cur, "--words", words_path, "--out", analysis_path], log, cwd=MG_SCRIPTS)
+    analysis = json.load(open(analysis_path))
+    log(f"Motion graphics: {style} style.")
+
+    writer = Writer(style)
+    paths = {"input": cur, "output": out, "words": words_path, "face_track": os.path.splitext(cur)[0] + ".faces.json"}
+    spec_path = os.path.join(work, "mg.edit.json")
+
+    def save(raw):
+        spec = sanitize(raw, style, captions_style, paths)
+        json.dump(spec, open(spec_path, "w"), indent=1)
+        return spec
+
+    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level)))
+    issues = check(spec_path)
+    rounds = 1
+    if needs_revision(issues):
+        log(f"Motion graphics: revising ({sum(i['severity'] == 'error' for i in issues)} errors).")
+        spec = save(writer.ask(revise_prompt(issues)))
+        issues = check(spec_path)
+        rounds = 2
+    bad = {i["scene"] for i in issues if i["severity"] == "error"}
+    if bad:
+        spec["scenes"] = [s for s in spec["scenes"] if s["scene_id"] not in bad]
+        json.dump(spec, open(spec_path, "w"), indent=1)
+        issues = check(spec_path)
+        if any(i["severity"] == "error" for i in issues):
+            raise EngineError("; ".join(f"{i['scene']}: {i['message']}" for i in issues if i["severity"] == "error")[:300])
+    if not spec["scenes"]:
+        raise EngineError("no scenes survived the check")
+    peak = run_tracked([py, os.path.join(MG_SCRIPTS, "mograph.py"), "render", spec_path, "--out", out], log, cwd=MG_SCRIPTS)
+    return {
+        "engine": "motion-graphics",
+        "look": style,
+        "rounds": rounds,
+        "warnings": sum(i["severity"] == "warn" for i in issues),
+        "plan": [{"fx": s.get("component") or s.get("layout"), "start": s["start"], "end": s["end"]} for s in spec["scenes"]],
+        "peak_mb": peak,
+    }

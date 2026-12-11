@@ -1,0 +1,65 @@
+{
+ "input": "talk.mp4",
+ "output": "grid-stack-9x16.mp4",
+ "words": "talk.words.json",
+ "style": "grid_stack",
+ "format": {
+  "aspect": "9:16"
+ },
+ "tighten_pauses": {
+  "max_gap": 0.5,
+  "keep": 0.25
+ },
+ "canvas": {
+  "mode": "light",
+  "y": 0.42,
+  "width": 0.86
+ },
+ "transitions": [],
+ "scenes": [
+  {
+   "scene_id": "hook",
+   "start": 0.0,
+   "end": 1.6,
+   "layout": "talking_head",
+   "card_y": 0.46,
+   "caption_side": "above",
+   "purpose": "Hook split around the card."
+  },
+  {
+   "scene_id": "product_dark",
+   "start": 1.6,
+   "end": 3.6,
+   "layout": "talking_head",
+   "card_y": 0.22,
+   "canvas_mode": "dark",
+   "purpose": "Board flips dark as the talk turns to the product."
+  },
+  {
+   "scene_id": "product_ui",
+   "start": 1.6,
+   "end": 3.6,
+   "layout": "overlay",
+   "component": "screenshot",
+   "position": [
+    0.5,
+    0.66
+   ],
+   "width": 0.86,
+   "params": {
+    "path": "screen.png",
+    "window": false
+   },
+   "purpose": "Show the real product screen under the speaker."
+  },
+  {
+   "scene_id": "talk",
+   "start": 3.6,
+   "end": 5.5,
+   "layout": "talking_head",
+   "card_y": 0.42,
+   "caption_side": "below",
+   "purpose": "Back to the light board."
+  }
+ ]
+}

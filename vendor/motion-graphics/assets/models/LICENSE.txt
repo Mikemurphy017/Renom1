@@ -1,0 +1,5 @@
+face_detection_yunet_2023mar.onnx - YuNet face detector from opencv_zoo (https://github.com/opencv/opencv_zoo), MIT License, Copyright (c) 2020 Shiqi Yu.
+Runs locally through OpenCV (pip install opencv-python-headless). No network or API calls.
+selfie_segmentation.tflite, selfie_segmentation_landscape.tflite - MediaPipe Selfie Segmentation models, extracted unmodified from
+Google's official mediapipe 0.10.18 wheel on PyPI (mediapipe/modules/selfie_segmentation/). Apache License 2.0, Copyright Google LLC.
+Run locally with Google's LiteRT runtime (pip install ai-edge-litert). Used for subject-masked typography. No network or API calls.
