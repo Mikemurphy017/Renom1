@@ -10,7 +10,8 @@ import { useStore, voiceProfileOf } from "@/lib/store";
 import { useWriter } from "@/lib/ai/writer";
 import { peekDraft, seedDraft, useDraft } from "@/lib/drafts";
 import { addDays, goalsOf, openSlots, parseYmd, startOfMonth } from "@/lib/plan";
-import { clipSegments, keptSeconds, rangesFrom, sentencesOf, type Sentence } from "@/lib/video/clips";
+import { CLIP_RULE, clipCount, clipSegments, keptSeconds, rangesFrom, sentencesOf, type Sentence } from "@/lib/video/clips";
+import { DEFAULT_REEL, finishTake, useReelFollow } from "@/lib/reel/client";
 import { cutsFromSegments, defaultOverlays, type Segment } from "@/lib/video/edit-model";
 import { renderFinal } from "@/lib/video/client";
 import { lookKey, planKey, storyboardState } from "@/lib/video/storyboard";
@@ -19,10 +20,16 @@ import type { Category, PlanItem, Script, StoredTake, Video } from "@/lib/types"
 import { cn, fmtDuration } from "@/lib/utils";
 
 /**
- * One long recording → a month of short clips. Claude finds the moments that
- * stand on their own; each becomes its own short video (same recording, the
- * rest cut away), lands on an open day in the content plan, and can be
- * finished (rendered) in one go.
+ * One long recording → a month of short clips. How many and how long follows
+ * the clipping rule (lib/video/clip-rule: about one 30-second clip per minute).
+ * Claude finds the moments that stand on their own; each becomes its own short
+ * video (same recording, the rest cut away), lands on an open day in the
+ * content plan, and can be finished in one go.
+ *
+ * Finishing runs each clip through the same automatic edit as any other take
+ * (the motion-graphics edit on the reel worker): the clip's range is cut out,
+ * reframed to vertical around the speaker and edited. Where that isn't
+ * switched on, clips are rendered in the browser's pipeline as before.
  *
  * Finishing them all at once is an explicit choice to skip the one-by-one
  * storyboard review: a clip whose storyboard the advisor already approved is
@@ -56,11 +63,29 @@ function scriptFrom(sentences: Sentence[], first: number, last: number): Script 
   return { hook: run[0], body, cta: run.at(-1)! };
 }
 
+/** One made clip: where it's going, and its edit's progress while it's being finished. */
+function ClipRow({ video: v, day }: { video: Video; day?: string }) {
+  const { updateVideo } = useStore();
+  const stageText = useReelFollow(v, updateVideo);
+  const working = v.reel?.status === "working";
+  const state = v.output ? "Finished" : working ? stageText || "Editing…" : v.reel?.status === "failed" ? "Couldn’t finish: try again" : "Ready to finish";
+  return (
+    <li className="flex items-center gap-3 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <Link href={`/studio/${v.id}/${v.stage}`} className="line-clamp-1 text-[13px] font-medium hover:underline">{v.title}</Link>
+        <div className="text-[12px] text-muted-foreground tnum">{fmtDuration(v.runtimeSec)} · {state}{day ? ` · goes out ${parseYmd(day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}` : ""}</div>
+      </div>
+      {v.output ? <Check className="size-4 text-success" /> : working ? <LoaderCircle className="size-4 animate-spin text-muted-foreground" /> : null}
+    </li>
+  );
+}
+
 export function ClipMaker({ video, result, take }: { video: Video; result: JobResult; take: StoredTake }) {
   const { videos, posts, plan, profile, addVideo, updateVideo, addPlanItems } = useStore();
   const { write, busy, status } = useWriter();
   const [autoOpen, setAutoOpen] = useDraft<boolean>(video.id, "edit.clips.open", false);
-  const [count, setCount] = React.useState(() => Math.min(8, Math.max(3, goalsOf(profile.goals).videosPerWeek * 4)));
+  const ruleCount = clipCount(result.durationSec);
+  const [count, setCount] = React.useState(ruleCount);
   const [proposals, setProposals] = React.useState<Proposal[] | null>(null);
   const [made, setMade] = React.useState<string[]>(() => videos.filter((v) => v.clipOf?.videoId === video.id).map((v) => v.id));
   const [rendering, setRendering] = React.useState<{ done: number; total: number; current?: string } | null>(null);
@@ -138,8 +163,21 @@ export function ClipMaker({ video, result, take }: { video: Video; result: JobRe
   };
 
   const renderAll = async () => {
-    const todo = made.map((id) => videos.find((v) => v.id === id)).filter((v): v is Video => !!v && !v.output);
-    if (!todo.length) return toast("Every clip is already finished");
+    const todo = made.map((id) => videos.find((v) => v.id === id)).filter((v): v is Video => !!v && !v.output && v.reel?.status !== "working");
+    if (!todo.length) return toast("Every clip is already finished or on its way");
+    const configured = await fetch("/api/reel", { cache: "no-store" }).then((r) => r.json()).then((j) => !!j?.configured).catch(() => false);
+    if (configured) {
+      // The automatic edit, one job per clip; the rows below follow them.
+      setRendering({ done: 0, total: todo.length });
+      for (const [i, v] of todo.entries()) {
+        setRendering({ done: i, total: todo.length, current: v.title });
+        updateVideo(v.id, { stage: "review" });
+        await finishTake(v, take, updateVideo, v.reel?.options ?? DEFAULT_REEL);
+      }
+      setRendering(null);
+      toast.success(`Editing ${todo.length} ${todo.length === 1 ? "clip" : "clips"}`, { description: "Each one is cut, made vertical and edited with captions and motion graphics. They finish one after another; you can leave this page." });
+      return;
+    }
     setRendering({ done: 0, total: todo.length });
     let ok = 0;
     for (const [i, v] of todo.entries()) {
@@ -177,19 +215,19 @@ export function ClipMaker({ video, result, take }: { video: Video; result: JobRe
   };
 
   const clipVideos = made.map((id) => videos.find((v) => v.id === id)).filter((v): v is Video => !!v);
-  const unfinished = clipVideos.filter((v) => !v.output).length;
+  const unfinished = clipVideos.filter((v) => !v.output && v.reel?.status !== "working").length;
 
   return (
     <section className="rounded-2xl border border-primary/30 bg-brass-soft/30 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 font-serif text-[22px] leading-tight"><Scissors className="size-5 text-primary" /> Turn this into a month of clips</div>
-          <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">This recording runs {fmtDuration(result.durationSec)}. {`Renom`} finds the moments that stand on their own, makes each a vertical short with your captions and look, and puts them on open days in your plan.</p>
+          <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">This recording runs {fmtDuration(result.durationSec)}, so it makes {ruleCount} {ruleCount === 1 ? "clip" : "clips"} of about {CLIP_RULE.target} seconds (one for each minute). Renom finds the moments that stand on their own, edits each into a vertical short with captions and motion graphics, and puts them on open days in your plan.</p>
         </div>
         {!proposals && (
           <div className="flex items-center gap-2">
             <select value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={busy} className="h-9 rounded-full border border-border bg-card px-3 text-[13px]" aria-label="How many clips">
-              {[3, 4, 6, 8, 10, 12].map((n) => <option key={n} value={n}>{n} clips</option>)}
+              {Array.from({ length: ruleCount }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} {n === 1 ? "clip" : "clips"}</option>)}
             </select>
             <Button className="rounded-full" onClick={find} disabled={busy}>{busy ? <><LoaderCircle className="animate-spin" /> {status ?? "Reading…"}</> : <><Sparkles /> Find clips</>}</Button>
           </div>
@@ -219,18 +257,7 @@ export function ClipMaker({ video, result, take }: { video: Video; result: JobRe
       {clipVideos.length > 0 && !proposals && (
         <div className="mt-4 space-y-2">
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-            {clipVideos.map((v) => {
-              const day = plan.find((p) => p.videoId === v.id)?.date;
-              return (
-                <li key={v.id} className="flex items-center gap-3 px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/studio/${v.id}/${v.stage}`} className="line-clamp-1 text-[13px] font-medium hover:underline">{v.title}</Link>
-                    <div className="text-[12px] text-muted-foreground tnum">{fmtDuration(v.runtimeSec)} · {v.output ? "Finished" : "Ready to finish"}{day ? ` · goes out ${parseYmd(day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}` : ""}</div>
-                  </div>
-                  {v.output ? <Check className="size-4 text-success" /> : null}
-                </li>
-              );
-            })}
+            {clipVideos.map((v) => <ClipRow key={v.id} video={v} day={plan.find((p) => p.videoId === v.id)?.date} />)}
           </ul>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {rendering && <span className="text-[12px] text-muted-foreground">Finishing {rendering.done + 1} of {rendering.total}{rendering.current ? `: ${rendering.current}` : ""}… keep this tab open</span>}

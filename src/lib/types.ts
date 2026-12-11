@@ -106,6 +106,10 @@ export interface ReelOptions {
   trimPauses: boolean;
   /** Placed automatically from the words: "pop-word", "lean-in", "slow-push", "spotlight", "grade:warm" (cool, pop, bw, moody). */
   effects: string[];
+  /** A clip of a long recording: only this range (seconds into the recording) is edited. */
+  clip?: { start: number; end: number };
+  /** Deliver a vertical 9:16 short, reframed around the speaker. */
+  vertical?: boolean;
 }
 
 export interface RenderedVideo {

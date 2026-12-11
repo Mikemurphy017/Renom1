@@ -1,5 +1,8 @@
 import type { JobResult } from "./types";
 import { segmentsFromResult, type Segment } from "./edit-model";
+import { CLIP_RULE } from "./clip-rule";
+
+export { CLIP_RULE, clipCount } from "./clip-rule";
 
 /**
  * Clips from a long recording: the transcript as numbered sentences (what
@@ -31,14 +34,14 @@ export function sentencesOf(r: JobResult): Sentence[] {
 }
 
 /** A recording long enough to be worth clipping. */
-export const clippable = (durationSec: number) => durationSec >= 150;
+export const clippable = (durationSec: number) => durationSec >= CLIP_RULE.shortestRecording;
 
 export interface ClipRange {
   start: number;
   end: number;
 }
 
-/** Sentence numbers from Claude → time ranges: in order, 15–120 s long, not overlapping. */
+/** Sentence numbers from Claude → time ranges: in order, within the rule's length (a little slack for sentence edges), not overlapping. */
 export function rangesFrom(picks: { first: number; last: number }[], sentences: Sentence[]): (ClipRange & { index: number })[] {
   const byN = new Map(sentences.map((s) => [s.n, s]));
   const out: (ClipRange & { index: number })[] = [];
@@ -48,7 +51,7 @@ export function rangesFrom(picks: { first: number; last: number }[], sentences: 
     if (!a || !b) return;
     const start = Math.max(0, a.start - 0.15);
     const end = b.end + 0.25;
-    if (end - start < 15 || end - start > 120) return;
+    if (end - start < CLIP_RULE.min - 2 || end - start > CLIP_RULE.max + 5) return;
     if (out.some((o) => start < o.end && end > o.start)) return;
     out.push({ start, end, index });
   });

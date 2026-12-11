@@ -28,6 +28,11 @@ RAW = {
 
 
 class Sanitize(unittest.TestCase):
+    def test_vertical_shorts_get_the_9x16_format(self):
+        self.assertEqual(mg.sanitize(RAW, "grid_stack", "auto", PATHS, "9:16")["format"], {"aspect": "9:16"})
+        self.assertNotIn("format", mg.sanitize(RAW, "grid_stack", "auto", PATHS))
+        self.assertIn("vertical 9:16", mg.first_prompt([{"w": "Hi", "s": 0, "e": 0.3}], 30, "Ann", "grid_stack", {}, None, "full", "9:16"))
+
     def setUp(self):
         self.spec = mg.sanitize(RAW, "executive_minimalist", "auto", PATHS)
 

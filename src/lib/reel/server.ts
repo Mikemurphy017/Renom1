@@ -41,7 +41,18 @@ export function cleanOptions(raw: unknown): ReelOptions {
     .slice(0, 6);
   // One grade at most.
   const grades = effects.filter((e) => e.startsWith("grade:"));
-  return { edit, captionsStyle: style, trimPauses: r.trimPauses !== false, effects: [...new Set([...effects.filter((e) => !e.startsWith("grade:")), ...grades.slice(-1)])] };
+  const c = r.clip;
+  const start = Number(c?.start);
+  const end = Number(c?.end);
+  const clip = c && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end - start >= 5 && end - start <= 180 ? { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100 } : undefined;
+  return {
+    edit,
+    captionsStyle: style,
+    trimPauses: r.trimPauses !== false,
+    effects: [...new Set([...effects.filter((e) => !e.startsWith("grade:")), ...grades.slice(-1)])],
+    ...(clip ? { clip } : {}),
+    ...(r.vertical === true ? { vertical: true } : {}),
+  };
 }
 
 export interface ReelJob {
@@ -144,13 +155,15 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
     updatedAt: now(),
   };
   if (!reelConfigured()) {
+    // A clip can't be "the take as it is": the take is the whole long recording.
+    if (job.options.clip) throw new ReelError("Finishing clips isn’t switched on yet.", 503);
     // Not switched on: the take is the finished video, untouched.
     Object.assign(job, { status: "ready", stage: "done", skipped: true, uploadId: rec.id, durationSec: rec.durationSec });
   } else {
     await saveJob(job); // the signed link needs the job to exist
     const w = await worker<{ id: string }>("/jobs", {
       method: "POST",
-      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name, history: await editHistory(user.id) } }),
+      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name, history: await editHistory(user.id), ...(job.options.clip ? { clip: [job.options.clip.start, job.options.clip.end] } : {}), ...(job.options.vertical ? { aspect: "9:16" } : {}) } }),
     });
     job.workerId = w.id;
   }

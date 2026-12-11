@@ -24,6 +24,8 @@ SCRIPTS = os.path.join(VENDOR, "scripts")
 
 CAPTION_STYLES = ("auto", "shadow", "clean", "bold", "pill", "grey", "none")
 EDIT_LEVELS = ("ai", "light", "captions")
+# A clip from a long recording (seconds, before pauses are cut).
+MIN_CLIP, MAX_CLIP = 5.0, 180.0
 GRADES = ("warm", "cool", "pop", "bw", "moody", "film", "bright", "natural")
 
 # Effects an advisor can pick. Each is placed from the words on its own.
@@ -50,6 +52,11 @@ class Options:
     name: str = ""
     # The advisor's recent edits, newest first, so this one looks different: {"looks": [...], "effects": [...]}.
     history: dict = field(default_factory=dict)
+    # A clip cut from a long recording: only this range (seconds) is edited.
+    clip_start: float | None = None
+    clip_end: float | None = None
+    # "9:16": deliver a vertical short, reframed around the speaker. Default: the source's shape.
+    aspect: str = "source"
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
@@ -80,7 +87,19 @@ class Options:
         h = raw.get("history") if isinstance(raw.get("history"), dict) else {}
         clip = lambda xs, n: [str(x)[:30].lower() for x in (xs if isinstance(xs, list) else []) if isinstance(x, str)][:n]
         history = {"looks": clip(h.get("looks"), 10), "effects": clip(h.get("effects"), 60)}
-        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history)
+        clip_start = clip_end = None
+        if raw.get("clip") is not None:
+            c = raw.get("clip")
+            try:
+                clip_start, clip_end = float(c[0]), float(c[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                raise JobError("clip must be [start, end] in seconds")
+            if clip_start < 0 or clip_end - clip_start < MIN_CLIP or clip_end - clip_start > MAX_CLIP:
+                raise JobError(f"a clip must run {MIN_CLIP:g} to {MAX_CLIP:g} seconds")
+        aspect = str(raw.get("aspect") or "source")
+        if aspect not in ("source", "9:16"):
+            raise JobError("aspect must be source or 9:16")
+        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history, clip_start, clip_end, aspect)
 
 
 def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None) -> int:
@@ -105,6 +124,37 @@ def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = 
     if p.returncode != 0:
         raise JobError(f"{os.path.basename(cmd[1]) if len(cmd) > 1 else cmd[0]} failed: {out.strip().splitlines()[-1] if out.strip() else p.returncode}")
     return peak
+
+
+def cut_range(src: str, start: float, end: float, dst: str) -> str:
+    """The clip's range, re-encoded so it starts exactly on its first word (not the nearest keyframe)."""
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-t", f"{end - start:.3f}",
+           "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0 or not os.path.exists(dst):
+        raise JobError(f"Couldn't cut the clip: {(p.stderr or '').strip()[-200:]}")
+    return dst
+
+
+def probe_size(src: str) -> tuple[int, int]:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation",
+                          "-of", "json", src], capture_output=True, text=True).stdout
+    st = (json.loads(out or "{}").get("streams") or [{}])[0]
+    w, h = int(st.get("width") or 0), int(st.get("height") or 0)
+    rot = next((abs(int(d.get("rotation", 0))) for d in st.get("side_data_list") or [] if "rotation" in d), 0)
+    return (h, w) if rot in (90, 270) else (w, h)
+
+
+def vertical(src: str, dst: str) -> str:
+    """A centred 9:16 crop at 1080x1920 when the footage is wider than that; otherwise src as it is."""
+    w, h = probe_size(src)
+    if not w or not h or h >= w * 1.7:
+        return src
+    vf = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920:flags=lanczos,setsar=1"
+    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                        "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", dst], capture_output=True, text=True)
+    return dst if p.returncode == 0 and os.path.exists(dst) else src
 
 
 def probe_duration(src: str) -> float:
@@ -215,6 +265,16 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
     dur_in = probe_duration(src)
     metrics["input_sec"] = round(dur_in, 2)
 
+    if opts.clip_start is not None and opts.clip_end is not None:
+        # One clip of a long recording: cut its range out first, then edit it like any take.
+        stage("trimming")
+        t = time.time()
+        if opts.clip_start >= dur_in:
+            raise JobError("The clip starts after the end of the recording.")
+        cur = cut_range(cur, opts.clip_start, min(opts.clip_end, dur_in), os.path.join(work, "take_clip.mp4"))
+        metrics["clip"] = [round(opts.clip_start, 2), round(min(opts.clip_end, dur_in), 2)]
+        metrics["steps"]["clip"] = round(time.time() - t, 2)
+
     if opts.trim_pauses:
         stage("trimming")
         t = time.time()
@@ -253,7 +313,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
 
             grade = next((str(e).split(":", 1)[1] if ":" in str(e) else "warm" for e in opts.effects if str(e).startswith("grade")), None)
             src_mg = mograph_engine.grade_footage(cur, grade, work, SCRIPTS) if grade in GRADES else cur
-            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light")
+            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect)
             peak = max(peak, got.pop("peak_mb", 0))
             metrics.update(got)
             metrics["steps"]["render"] = round(time.time() - t, 2)
@@ -265,6 +325,11 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
         except Exception as e:  # noqa: BLE001 - any failure falls back to the other engine
             log(f"Motion graphics failed ({type(e).__name__}: {str(e)[:200]}); using the effects engine.")
             metrics["fallback"] = f"{type(e).__name__}: {str(e)[:200]}"
+
+    if opts.aspect == "9:16":
+        # The effects engine keeps the frame it's given: make it vertical first.
+        cur = vertical(cur, os.path.join(work, "take_vertical.mp4"))
+        metrics["aspect"] = "9:16"
 
     plan = None
     if opts.edit in ("ai", "light") and words:

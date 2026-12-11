@@ -6,6 +6,7 @@ import { CaptionsSchema, CoversSchema, IdeasSchema, PostSchema, ScriptSchema, Tr
 import type { WriteRequest, WriteResult } from "./write-types";
 import { originalIdeas, repeatsOpening } from "./originality";
 import { ANGLES } from "./angles";
+import { CLIP_RULE } from "../video/clip-rule";
 import { COVER_MAX_WORDS, TITLE_MAX_WORDS, accentIn, shortHeadline, tidyTitle, titleFits, wordsOf } from "./shorten";
 import { PLATFORMS } from "../mock/platforms";
 
@@ -124,7 +125,7 @@ Also write three taglines for the video: standalone one-liners (at most 12 words
       return `This is the transcript of a long video the advisor recorded, numbered sentence by sentence, with each sentence's start and end time in seconds.
 Find the ${Math.min(12, Math.max(1, req.count))} best moments to post as short vertical clips (each its own short video for social media).
 Each clip:
-- Is a run of whole sentences, from "first" to "last" (inclusive), between 25 and 75 seconds long (use the times).
+- Is a run of whole sentences, from "first" to "last" (inclusive), about ${CLIP_RULE.target} seconds long and never under ${CLIP_RULE.min} or over ${CLIP_RULE.max} seconds (use the times). If a point needs longer, take its strongest ${CLIP_RULE.target} seconds.
 - Stands on its own: someone who hasn't seen the rest understands it. It opens on a line that grabs attention (a question, a surprising claim, a mistake, a number), not on "so", "and", "like I said", or a reference to something earlier.
 - Makes one clear point and ends on a complete thought.
 - Does not overlap any other clip. Prefer different subjects or angles across the set so the clips read as a varied month of content.

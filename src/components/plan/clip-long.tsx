@@ -23,7 +23,7 @@ export function ClipLongDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-serif text-2xl"><Scissors className="size-5 text-primary" /> Clip a long video</DialogTitle>
-          <DialogDescription>A webinar, a podcast, a client event, a long-form video. Renom reads it, finds the moments that stand on their own, makes each a vertical short and spreads them across your open days.</DialogDescription>
+          <DialogDescription>A webinar, a podcast, a client event, a long-form video. Renom reads it, finds the moments that stand on their own, edits each into a vertical short with captions and motion graphics, and spreads them across your open days.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <Button className="w-full rounded-full" onClick={() => input.current?.click()}><Upload /> Upload a long video</Button>
@@ -55,7 +55,7 @@ export function ClipLongDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               </ul>
             </div>
           )}
-          <p className="text-[12px] text-muted-foreground">Works best on recordings of 5 minutes or more where you make several separate points. Reading a long video takes a few minutes; keep the tab open.</p>
+          <p className="text-[12px] text-muted-foreground">The rule: one clip of about 30 seconds for each minute you recorded, up to 12. A 2-minute video makes two clips, a 10-minute one ten. Recordings need to be at least 2 minutes. Reading a long video takes a few minutes; keep the tab open.</p>
         </div>
       </DialogContent>
     </Dialog>

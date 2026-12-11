@@ -30,6 +30,34 @@ class Options(unittest.TestCase):
             pipeline.Options.parse({"captions_style": "comic"})
 
 
+class Clips(unittest.TestCase):
+    def test_a_clip_range_and_vertical_shape_parse(self):
+        o = pipeline.Options.parse({"clip": [62.5, 93], "aspect": "9:16"})
+        self.assertEqual((o.clip_start, o.clip_end, o.aspect), (62.5, 93.0, "9:16"))
+        self.assertEqual((pipeline.Options.parse({}).clip_start, pipeline.Options.parse({}).aspect), (None, "source"))
+
+    def test_bad_ranges_and_shapes_are_refused(self):
+        for c in ([10, 12], [-1, 30], [0, 400], ["a", 3], [5]):
+            with self.assertRaises(pipeline.JobError):
+                pipeline.Options.parse({"clip": c})
+        with self.assertRaises(pipeline.JobError):
+            pipeline.Options.parse({"aspect": "4:3"})
+
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "needs ffmpeg")
+    def test_cut_and_vertical_on_real_footage(self):
+        import subprocess
+        import tempfile
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "long.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=20",
+                        "-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-shortest", "-pix_fmt", "yuv420p", src], check=True)
+        clip = pipeline.cut_range(src, 5.0, 12.0, os.path.join(d, "clip.mp4"))
+        self.assertAlmostEqual(pipeline.probe_duration(clip), 7.0, delta=0.15)
+        tall = pipeline.vertical(clip, os.path.join(d, "tall.mp4"))
+        self.assertEqual(pipeline.probe_size(tall), (1080, 1920))
+        self.assertEqual(pipeline.vertical(tall, os.path.join(d, "again.mp4")), tall)  # already vertical: left alone
+
+
 class Placement(unittest.TestCase):
     def test_default_plan_is_captions_only(self):
         plan = pipeline.place_effects(WORDS, 16.0, pipeline.Options.parse({"edit": "captions"}))

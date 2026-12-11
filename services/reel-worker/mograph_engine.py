@@ -43,7 +43,7 @@ spec before it renders, and you cannot run commands, view stills or ask
 questions. The engine checks your spec and will send you its findings once.
 
 - Answer with the spec as one JSON object and nothing else. Leave out input,
-  output, words, format and logo: Renom fills those in. Keep the source aspect.
+  output, words, format and logo: Renom fills those in, including the aspect.
 - There is no outside media. Never use image, screenshot, collage, mosaic,
   inset_video, polaroids, logos, proof_frame or follow_card, and never give a
   file path or URL anywhere.
@@ -110,7 +110,7 @@ def _no_paths(v):
     return v
 
 
-def sanitize(raw: dict, style: str, captions_style: str, paths: dict) -> dict:
+def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: str = "source") -> dict:
     """Turns Claude's spec into one that is safe to render unreviewed."""
     from planner import BANNED
 
@@ -148,6 +148,8 @@ def sanitize(raw: dict, style: str, captions_style: str, paths: dict) -> dict:
         cap = spec.get("captions") if isinstance(spec.get("captions"), dict) else {}
         spec["captions"] = {**cap, "style": CAPTION_MAP[captions_style]}
     spec["approved_figures"] = []
+    if aspect == "9:16":
+        spec["format"] = {"aspect": "9:16"}  # the engine reframes around the face
     spec.update(paths)
     return spec
 
@@ -221,7 +223,14 @@ class Writer:
         return parse_json("".join(b.text for b in msg.content if b.type == "text"))
 
 
-def first_prompt(words: list[dict], dur: float, name: str, style: str, analysis: dict, history: dict | None, level: str = "full") -> str:
+VERTICAL_NOTE = (
+    "This is a vertical 9:16 short for social media: Renom reframes the footage to 1080x1920 around the speaker's face. "
+    "Lay the graphics out for a tall frame (above the speaker or behind them, captions in the lower third), "
+    "open hard on the first line, and keep the pace quick: it may be a clip from a longer recording, so it must stand on its own.\n\n"
+)
+
+
+def first_prompt(words: list[dict], dur: float, name: str, style: str, analysis: dict, history: dict | None, level: str = "full", aspect: str = "source") -> str:
     transcript = " ".join(f"[{w['s']:.2f}]{w['w']}" for w in words)
     used = sorted({e for e in (history or {}).get("effects", []) if e})
     ref = f"\n\nStyle reference for {style}:\n{_read(os.path.join('references', STYLE_REFS[style]))}" if style in STYLE_REFS else ""
@@ -229,6 +238,7 @@ def first_prompt(words: list[dict], dur: float, name: str, style: str, analysis:
         f"Edit this take. It is {dur:.1f} seconds long, already cut of long pauses. The advisor is {name or 'a financial advisor'}.\n"
         f"Use the {style} style.{ref}\n\n"
         + ("Keep this edit light: captions, camera moves and at most three graphics.\n\n" if level == "light" else "")
+        + (VERTICAL_NOTE if aspect == "9:16" else "")
         + f"Analysis of the take (media, loudness, faces, sentences):\n{json.dumps(analysis)[:12000]}\n\n"
         f"Transcript, each word with its start time in seconds:\n{transcript}\n\n"
         + (f"The advisor's last videos used these graphics: {', '.join(used[:40])}. Use different ones where the story allows.\n\n" if used else "")
@@ -241,7 +251,7 @@ def revise_prompt(issues: list[dict]) -> str:
     return f"The engine's check found these problems:\n{lines}\n\nFix every error and every graphic that covers the face, keep what works, and answer with the whole corrected spec JSON only."
 
 
-def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full") -> dict:
+def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source") -> dict:
     """Writes, checks and renders a motion-graphics edit of cur into out. Returns metrics."""
     style = choose_style(history)
     words_path = os.path.join(work, "mg.words.json")
@@ -257,11 +267,11 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
     spec_path = os.path.join(work, "mg.edit.json")
 
     def save(raw):
-        spec = sanitize(raw, style, captions_style, paths)
+        spec = sanitize(raw, style, captions_style, paths, aspect)
         json.dump(spec, open(spec_path, "w"), indent=1)
         return spec
 
-    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level)))
+    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level, aspect)))
     issues = check(spec_path)
     rounds = 1
     if needs_revision(issues):

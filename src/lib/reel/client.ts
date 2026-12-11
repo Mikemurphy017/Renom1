@@ -27,7 +27,8 @@ export interface ReelView {
 type Update = (id: string, patch: Partial<Video>) => void;
 
 /** Saves the take if needed and starts finishing it. The video moves to Review, which shows the progress. */
-export async function finishTake(video: Pick<Video, "id">, take: Take | StoredTake, update: Update, options: ReelOptions = DEFAULT_REEL): Promise<void> {
+export async function finishTake(video: Pick<Video, "id"> & Partial<Pick<Video, "clipOf" | "format">>, take: Take | StoredTake, update: Update, chosen: ReelOptions = DEFAULT_REEL): Promise<void> {
+  const options = reelOptionsFor(video, chosen);
   update(video.id, { reel: { jobId: "", status: "working", stage: take && "sourceId" in take ? "queued" : "uploading", options, startedAt: new Date().toISOString() }, output: undefined });
   try {
     const stored: StoredTake = "sourceId" in take ? take : await persistTake(video.id, take);
@@ -40,6 +41,12 @@ export async function finishTake(video: Pick<Video, "id">, take: Take | StoredTa
     update(video.id, { reel: { jobId: "", status: "failed", error: (e as Error).message, options, startedAt: new Date().toISOString() } });
     toast.error("Couldn’t finish the video", { description: (e as Error).message });
   }
+}
+
+/** A clip of a long recording edits only its own range, as a vertical short. */
+export function reelOptionsFor(video: Partial<Pick<Video, "clipOf" | "format">>, options: ReelOptions): ReelOptions {
+  if (!video.clipOf) return options;
+  return { ...options, clip: { start: video.clipOf.start, end: video.clipOf.end }, vertical: video.format !== "long" };
 }
 
 /** Mirrors a job onto the video: its status, and when ready, the finished file as the output. */
