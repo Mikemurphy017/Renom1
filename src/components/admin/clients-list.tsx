@@ -2,13 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { KeyRound, LoaderCircle, PencilLine, UserPlus } from "lucide-react";
+import { KeyRound, LoaderCircle, Megaphone, PencilLine, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/shared/page";
 import { relativeTime } from "@/lib/utils";
 import { CredentialsCard, type Credentials } from "./client-setup";
+import { ViewAsButton } from "./view-as-button";
 
 interface Row {
   id: string;
@@ -113,6 +114,10 @@ export function ClientsList() {
                     <option value="">Their subscription{!u.grantedPlan && u.tier ? ` (${u.tier === "pro" ? "Pro" : "Starter"})` : !u.grantedPlan ? " (none)" : ""}</option>
                   </select>
                 </label>
+                {!u.disabled && <ViewAsButton clientId={u.id} />}
+                <Button asChild size="sm" variant="ghost" className="rounded-full">
+                  <Link href={`/admin/campaigns/${u.id}`}><Megaphone /> Campaigns</Link>
+                </Button>
                 <Button asChild size="sm" variant="outline" className="rounded-full">
                   <Link href={`/admin/clients/${u.id}`}><PencilLine /> {u.onboarded ? "Edit workspace" : "Set up workspace"}</Link>
                 </Button>

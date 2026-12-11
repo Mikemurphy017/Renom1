@@ -4,6 +4,7 @@ import { AutopilotSync } from "@/components/plan/autopilot-sync";
 import { TrialBanner } from "@/components/guide/guide";
 import * as React from "react";
 import Link from "next/link";
+import { Eye } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { usePostingSync } from "@/lib/posting/use-posting";
@@ -45,6 +46,32 @@ function TempPasswordBanner() {
   );
 }
 
+/** An admin is looking at a client's dashboard: say whose, and how to get back. */
+export function ClientViewBanner({ name, email }: { name: string; email: string }) {
+  const { leaveClientView, saveState } = useStore();
+  const [leaving, setLeaving] = React.useState(false);
+  return (
+    <div className="relative z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-[#0B1F3A] px-4 py-2 text-center text-[13px] text-white">
+      <Eye className="size-4 shrink-0 text-[#D2B07A]" aria-hidden />
+      <span>
+        You’re viewing <strong className="font-semibold">{name || email}</strong>’s dashboard as an admin. Changes save to their account
+        {saveState === "saving" ? " (saving…)" : saveState === "error" ? " (last save failed)" : ""}.
+      </span>
+      <button
+        type="button"
+        disabled={leaving}
+        onClick={() => {
+          setLeaving(true);
+          void leaveClientView();
+        }}
+        className="rounded-full bg-white/15 px-3 py-0.5 font-medium hover:bg-white/25 disabled:opacity-60"
+      >
+        {leaving ? "Leaving…" : "Back to admin"}
+      </button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -79,9 +106,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // A plan first (card at sign-up, or after a trial or plan ends), then setup, then the studio.
   const onBilling = pathname.startsWith("/billing");
-  const needsPlan = hydrated && !!account?.billing?.required && !account.billing.active && !onBilling && !pathname.startsWith("/admin");
+  // An admin viewing a client's dashboard sees it even when the client has no plan.
+  const needsPlan = hydrated && !account?.viewedBy && !!account?.billing?.required && !account.billing.active && !onBilling && !pathname.startsWith("/admin");
   // First run: send people to setup before anything else (the admin dashboard and billing excepted).
-  const needsSetup = hydrated && !needsPlan && !onboarded && !pathname.startsWith("/admin") && !onBilling;
+  const needsSetup = hydrated && !needsPlan && !onboarded && !account?.viewedBy && !pathname.startsWith("/admin") && !onBilling;
   React.useEffect(() => {
     if (needsPlan) router.replace("/billing");
     else if (needsSetup) router.replace("/welcome");
@@ -93,8 +121,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <ShellContext.Provider value={ctx}>
       <div className="flex min-h-screen flex-col">
         {/* In the studio, phones get the studio header only. */}
+        {account?.viewedBy && <ClientViewBanner name={account.name} email={account.email} />}
         <Navbar className={cn(inStudio && "hidden md:block")} />
-        {account?.tempPassword && <TempPasswordBanner />}
+        {account?.tempPassword && !account.viewedBy && <TempPasswordBanner />}
         {!inStudio && <TrialBanner />}
         <main className={cn("flex-1", !inStudio && "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0")}>{hydrated && !needsSetup && !needsPlan ? children : <ShellSkeleton />}</main>
       </div>

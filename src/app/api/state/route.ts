@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { planTier } from "@/lib/billing/tier";
 import { currentUser, ensureIndexed, isAdmin, loadState, saveState } from "@/lib/auth/server";
 import { billingState } from "@/lib/billing/server";
+import { mergePlan } from "@/lib/campaigns";
+import type { PlanItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,11 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
   if (!body.state || typeof body.state !== "object") return NextResponse.json({ error: "state is required" }, { status: 400 });
-  await saveState(user.id, { state: body.state, drafts: body.drafts ?? null });
-  return NextResponse.json({ ok: true });
+  // A tab that loaded the plan before the team last published a campaign to it keeps the campaign.
+  type PlanState = { plan?: PlanItem[]; planRev?: number; planRemoved?: Record<string, number> };
+  const incoming = body.state as PlanState;
+  const saved = ((await loadState(user.id).catch(() => null))?.state ?? null) as PlanState | null;
+  const merged = saved ? mergePlan(incoming, saved) : null;
+  await saveState(user.id, { state: merged ? { ...incoming, ...merged } : body.state, drafts: body.drafts ?? null });
+  return NextResponse.json({ ok: true, ...(merged ? { planChanged: true } : {}) });
 }

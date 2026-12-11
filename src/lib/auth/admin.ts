@@ -8,11 +8,11 @@ import { secretsConfigured } from "@/lib/secrets";
 import { oauthConfigured } from "@/lib/social/oauth";
 import { objects } from "@/lib/storage/objects";
 import { stockFootageEnabled } from "@/lib/video/local/broll";
-import { currentUser, isAdmin, type User } from "./server";
+import { isAdmin, realUser, type User } from "./server";
 
-/** The signed-in admin, or a ready-made 401/403 response for everyone else. */
+/** The signed-in admin (even while viewing a client's dashboard), or a ready-made 401/403 response for everyone else. */
 export async function requireAdmin(request: Request): Promise<{ admin: User; denied?: never } | { admin?: never; denied: Response }> {
-  const user = await currentUser(request);
+  const user = await realUser(request);
   if (!user) return { denied: NextResponse.json({ ok: false, error: "Sign in first." }, { status: 401 }) };
   if (!isAdmin(user)) return { denied: NextResponse.json({ ok: false, error: "Not allowed." }, { status: 403 }) };
   return { admin: user };

@@ -54,6 +54,8 @@ export interface Account {
   admin?: boolean;
   /** Signed in with a temporary password the admin handed over. */
   tempPassword?: boolean;
+  /** Set while an admin is viewing this client's dashboard: the admin. */
+  viewedBy?: { id: string; name: string; email: string };
   /** Plan status: whether one is needed and whether the studio is usable. */
   billing?: { required: boolean; active: boolean; trialing: boolean; trialVideosUsed: number; trialVideos: number; trialEnd?: string | null; tier?: "starter" | "pro" | null } | null;
 }
@@ -64,6 +66,8 @@ interface Store {
   /** The signed-in advisor (null on the sign-in pages). */
   account: Account | null;
   signOut: () => Promise<void>;
+  /** An admin viewing a client's dashboard: save, then go back to the admin's own account. */
+  leaveClientView: (to?: string) => Promise<void>;
   /** "saving" while changes are on their way to the account, "error" if the last save failed. */
   saveState: "saved" | "saving" | "error";
   onboarded: boolean;
@@ -118,9 +122,11 @@ function legacyState(): Persisted | null {
   }
 }
 
-async function putState(state: Persisted, keepalive = false) {
+/** Saves the studio. True when the server kept calendar items this tab hadn't seen yet (a campaign the team published). */
+async function putState(state: Persisted, keepalive = false): Promise<boolean> {
   const res = await fetch("/api/state", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state, drafts: exportDrafts() }), keepalive });
   if (!res.ok) throw new Error(`Save failed (${res.status})`);
+  return !!(await res.json().catch(() => null))?.planChanged;
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -145,7 +151,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!live) return;
         setAccount(body.user);
         let saved = normalize(body.state);
-        if (saved) importDrafts(body.drafts);
+        if (saved || body.user.viewedBy) importDrafts(body.drafts);
         else {
           // First sign-in on a browser that already has work: move it into the account.
           saved = legacyState();
@@ -174,8 +180,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     dirty.current = false;
     setSaveState("saving");
     try {
-      await putState(stateRef.current, keepalive);
+      const planChanged = await putState(stateRef.current, keepalive);
       setSaveState("saved");
+      // Pick up what the team added to the calendar since this tab loaded.
+      if (planChanged && !keepalive) {
+        const body = await fetch("/api/state", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+        const st = body?.state as (Persisted & { planRev?: number; planRemoved?: Record<string, number> }) | null;
+        if (st) setState((s) => ({ ...s, plan: st.plan ?? [], planRev: st.planRev, planRemoved: st.planRemoved } as Persisted));
+      }
     } catch {
       dirty.current = true;
       setSaveState("error");
@@ -222,6 +234,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     window.location.href = "/signin";
   }, [flush]);
 
+  const leaveClientView = React.useCallback(
+    async (to = "/admin/clients") => {
+      await flush();
+      await fetch("/api/admin/view-as", { method: "DELETE" }).catch(() => {});
+      clearDrafts();
+      window.location.href = to;
+    },
+    [flush]
+  );
+
   const value = React.useMemo<Store>(() => {
     const set = (fn: (s: Persisted) => Partial<Persisted>) => setState((s) => ({ ...s, ...fn(s) }));
     const now = () => new Date().toISOString();
@@ -229,6 +251,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       account,
       signOut,
+      leaveClientView,
       saveState,
       onboarded: state.onboarded,
       completeOnboarding: ({ profile, requireApproval, reviewer }) => set(() => ({ onboarded: true, profile, requireApproval, reviewer })),
@@ -327,7 +350,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updatePlanItem: (id, patch) => set((s) => ({ plan: (s.plan ?? []).map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
       deletePlanItem: (id) => set((s) => ({ plan: (s.plan ?? []).filter((p) => p.id !== id) })),
     };
-  }, [state, hydrated, account, signOut, saveState]);
+  }, [state, hydrated, account, signOut, leaveClientView, saveState]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
@@ -338,20 +361,7 @@ export function useStore() {
   return ctx;
 }
 
-/** The subset of the profile every writing request sends. */
-export function voiceProfileOf(p: AdvisorProfile) {
-  return {
-    name: p.name,
-    credentials: p.credentials,
-    firm: p.firm,
-    niche: p.niche,
-    idealClient: p.idealClient,
-    bio: p.bio,
-    tone: p.tone,
-    opinions: p.opinions,
-    sampleWriting: p.sampleWriting,
-  };
-}
+export { voiceProfileOf } from "./profile";
 
 /** Whether this account has Pro features (Pro plan, granted Pro, or no plan needed). True until the account loads. */
 export function usePro() {

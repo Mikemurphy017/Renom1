@@ -3,12 +3,13 @@
 import Link from "next/link";
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { BriefcaseBusiness, ChartLine, CreditCard, Layers, Send, UsersRound } from "lucide-react";
+import { BriefcaseBusiness, ChartLine, CreditCard, Layers, Megaphone, Send, UsersRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/admin", label: "Accounts", icon: UsersRound },
   { href: "/admin/clients", label: "Clients", icon: BriefcaseBusiness },
+  { href: "/admin/campaigns", label: "Dashboards & campaigns", icon: Megaphone },
   { href: "/admin/billing", label: "Billing", icon: CreditCard },
   { href: "/admin/posting", label: "Posting queue", icon: Send },
   { href: "/admin/buffer", label: "Buffer", icon: Layers },

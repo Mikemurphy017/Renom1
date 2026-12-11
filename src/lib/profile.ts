@@ -40,3 +40,18 @@ export const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("")
     .slice(0, 2) || "·";
+
+/** The subset of the profile every writing request sends. */
+export function voiceProfileOf(p: AdvisorProfile) {
+  return {
+    name: p.name,
+    credentials: p.credentials,
+    firm: p.firm,
+    niche: p.niche,
+    idealClient: p.idealClient,
+    bio: p.bio,
+    tone: p.tone,
+    opinions: p.opinions,
+    sampleWriting: p.sampleWriting,
+  };
+}

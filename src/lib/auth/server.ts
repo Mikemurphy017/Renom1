@@ -33,6 +33,8 @@ export interface User {
   billingExempt?: boolean;
   /** Plan the admin granted (overrides the subscription's features). */
   grantedPlan?: "starter" | "pro";
+  /** Set when an admin is viewing this client's dashboard: the admin who is. */
+  viewedBy?: { id: string; name: string; email: string };
 }
 interface StoredUser extends User {
   salt: string;
@@ -302,7 +304,35 @@ export function readCookie(request: Request, name = SESSION_COOKIE) {
   return undefined;
 }
 
-export const currentUser = (request: Request) => userForToken(readCookie(request));
+/** Whoever actually signed in on this browser, ignoring "view as client". */
+export const realUser = (request: Request) => userForToken(readCookie(request));
+
+// ── admins viewing a client's dashboard ─────────────────────────────────────────
+
+/** Holds the client an admin is viewing. Only honoured while the session belongs to an admin. */
+export const VIEW_AS_COOKIE = "renom_view_as";
+export const VIEW_AS_HOURS = 4;
+
+/**
+ * The account the request acts for: the signed-in user, or, when an admin has
+ * opened a client's dashboard, that client (marked with viewedBy). The cookie
+ * alone grants nothing: it is ignored unless the real session is an admin's,
+ * and an admin can never be viewed as.
+ */
+export async function actingUser(real: User | null, viewAs: string | undefined): Promise<User | null> {
+  if (!real || !viewAs || !isAdmin(real) || !/^[\w-]{4,64}$/.test(viewAs) || viewAs === real.id) return real;
+  const u = await storedById(viewAs).catch(() => null);
+  if (!u || u.disabled || isAdmin(u)) return real;
+  return { ...publicUser(u), viewedBy: { id: real.id, name: real.name, email: real.email } };
+}
+
+export const currentUser = async (request: Request) => actingUser(await realUser(request), readCookie(request, VIEW_AS_COOKIE));
+
+export function viewAsCookie(userId: string, request: Request) {
+  const secure = new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
+  return `${VIEW_AS_COOKIE}=${encodeURIComponent(userId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${VIEW_AS_HOURS * 3600}${secure ? "; Secure" : ""}`;
+}
+export const clearedViewAsCookie = () => `${VIEW_AS_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 
 export function sessionCookie(token: string, request: Request) {
   const secure = new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";

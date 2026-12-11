@@ -337,5 +337,10 @@ export interface PlanItem {
   /** Renom getting it ready (writing, the picture, the AI video), or what went wrong. */
   prep?: "working" | "done" | "error";
   prepError?: string;
+  /** Put on the calendar by the team as part of a content campaign (see lib/campaigns). */
+  campaignId?: string;
+  campaignName?: string;
+  /** The plan revision that added it (campaign publishing), so an open tab with an older plan keeps it. */
+  rev?: number;
   createdAt: string;
 }

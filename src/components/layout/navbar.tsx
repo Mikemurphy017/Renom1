@@ -17,7 +17,7 @@ import { BRAND } from "@/lib/brand";
 
 export function Navbar({ className }: { className?: string }) {
   const pathname = usePathname();
-  const { reviews, profile, requireApproval, account, signOut } = useStore();
+  const { reviews, profile, requireApproval, account, signOut, leaveClientView } = useStore();
   const { openNewVideo, openPalette } = useShell();
   const { resolvedTheme, setTheme } = useTheme();
   const waiting = reviews.filter((r) => r.status === "submitted").length;
@@ -68,14 +68,19 @@ export function Navbar({ className }: { className?: string }) {
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild><Link href="/settings#voice"><UserRound /> Your voice</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/settings"><Settings /> Settings</Link></DropdownMenuItem>
-              {account?.billing?.required && <DropdownMenuItem asChild><Link href="/billing"><CreditCard /> Billing</Link></DropdownMenuItem>}
+              {account?.billing?.required && !account.viewedBy && <DropdownMenuItem asChild><Link href="/billing"><CreditCard /> Billing</Link></DropdownMenuItem>}
               {account?.admin && <DropdownMenuItem asChild><Link href="/admin"><ShieldCheck /> Admin</Link></DropdownMenuItem>}
+              {account?.viewedBy && <DropdownMenuItem onSelect={() => void leaveClientView(`/admin/campaigns/${account.id}`)}><ShieldCheck /> This client’s campaigns</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
                 {resolvedTheme === "dark" ? <Sun /> : <Moon />} {resolvedTheme === "dark" ? "Light mode" : "Navy mode"}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={openPalette}><Command /> Quick jump <span className="ml-auto hidden text-[11px] text-muted-foreground md:inline">⌘K</span></DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void signOut()}><LogOut /> Sign out</DropdownMenuItem>
+              {account?.viewedBy ? (
+                <DropdownMenuItem onSelect={() => void leaveClientView()}><LogOut /> Back to admin</DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onSelect={() => void signOut()}><LogOut /> Sign out</DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
