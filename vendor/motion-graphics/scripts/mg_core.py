@@ -405,16 +405,24 @@ def detect_faces(video, step=0.5, width=640):
     model = os.path.join(MODEL_DIR, "face_detection_yunet_2023mar.onnx")
     info = probe(video); W, H = info["width"], info["height"]; h = int(round(H * width / W)) // 2 * 2
     det = cv2.FaceDetectorYN.create(model, "", (width, h), 0.6)
-    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", video, "-vf", f"fps={1 / step},scale={width}:{h}",
-                          "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
-    n = len(raw) // (width * h * 3); out = []
-    for i in range(n):
-        fr = np.frombuffer(raw, np.uint8, width * h * 3, i * width * h * 3).reshape(h, width, 3)
-        _, f = det.detect(fr)
-        t = round(i * step, 3)
-        if f is None or len(f) == 0: out.append([t, None]); continue
-        x, y, w_, h_ = [float(v) for v in max(f, key=lambda r: r[2] * r[3])[:4]]
-        out.append([t, round(x / width, 4), round(y / h, 4), round(w_ / width, 4), round(h_ / h, 4)])
+    # Frames are read from ffmpeg one at a time, so memory stays flat however long the video is
+    # (reading them all at once needed about 2.6 GB for 5 minutes of vertical video).
+    size = width * h * 3
+    p = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", video, "-vf", f"fps={1 / step},scale={width}:{h}",
+                          "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, bufsize=size)
+    out = []; i = 0
+    try:
+        while True:
+            buf = p.stdout.read(size)
+            if len(buf) < size: break
+            fr = np.frombuffer(buf, np.uint8).reshape(h, width, 3)
+            _, f = det.detect(fr)
+            t = round(i * step, 3); i += 1
+            if f is None or len(f) == 0: out.append([t, None]); continue
+            x, y, w_, h_ = [float(v) for v in max(f, key=lambda r: r[2] * r[3])[:4]]
+            out.append([t, round(x / width, 4), round(y / h, 4), round(w_ / width, 4), round(h_ / h, 4)])
+    finally:
+        p.stdout.close(); p.wait()
     return out
 
 

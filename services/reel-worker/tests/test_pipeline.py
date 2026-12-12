@@ -58,6 +58,39 @@ class Clips(unittest.TestCase):
         self.assertEqual(pipeline.vertical(tall, os.path.join(d, "again.mp4")), tall)  # already vertical: left alone
 
 
+class Limits(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        pipeline.start_clock(600)
+
+    def test_a_step_that_runs_over_its_limit_is_stopped_with_an_error(self):
+        import time
+        logs = []
+        t = time.time()
+        with self.assertRaisesRegex(pipeline.JobTimeout, "took too long"):
+            pipeline.run_tracked([sys.executable, "-c", "import time; time.sleep(60)"], logs.append, cwd=self.dir, limit=1.5)
+        self.assertLess(time.time() - t, 10)
+        self.assertTrue(any("started" in l for l in logs) and any("stopped after" in l for l in logs))
+
+    def test_a_step_that_prints_a_lot_does_not_hang(self):
+        # More than a pipe holds: with a pipe this blocked forever.
+        logs = []
+        pipeline.run_tracked([sys.executable, "-c", "import sys; [print('x' * 200) for _ in range(20000)]"], logs.append, cwd=self.dir, limit=60)
+        self.assertTrue(any("finished after" in l for l in logs))
+        self.assertEqual([f for f in os.listdir(self.dir) if f.startswith(".step-")], [])  # its log file is cleaned up
+
+    def test_a_killed_step_says_memory(self):
+        with self.assertRaisesRegex(pipeline.JobError, "out of memory"):
+            pipeline.run_tracked([sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"], lambda _l: None, cwd=self.dir)
+
+    def test_no_step_starts_once_the_job_is_out_of_time(self):
+        pipeline.start_clock(-1)
+        with self.assertRaisesRegex(pipeline.JobTimeout, "stopped before"):
+            pipeline.check_time("rendering")
+        pipeline.start_clock(600)
+
+
 class Placement(unittest.TestCase):
     def test_default_plan_is_captions_only(self):
         plan = pipeline.place_effects(WORDS, 16.0, pipeline.Options.parse({"edit": "captions"}))

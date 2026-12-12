@@ -19,10 +19,12 @@ import random
 import re
 import subprocess
 import sys
+import time
 
 MG_DIR = os.environ.get("MOGRAPH_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "motion-graphics"))
 MG_SCRIPTS = os.path.join(MG_DIR, "scripts")
 MODEL = os.environ.get("REEL_PLANNER_MODEL", "claude-opus-5-5")
+WRITE_LIMIT_SEC = float(os.environ.get("WRITE_LIMIT_SEC", "900"))  # each spec reply from Claude
 
 STYLES = ("executive_minimalist", "financial_intelligence", "cinematic_editorial", "high_retention_social", "contextual_editorial", "sage_proof", "grid_stack")
 STYLE_REFS = {"contextual_editorial": "style-contextual-editorial.md", "sage_proof": "style-social-reels.md", "grid_stack": "style-social-reels.md"}
@@ -172,16 +174,29 @@ def grade_footage(cur: str, kind: str, work: str, effects_scripts: str) -> str:
     with open(cube, "w") as f:
         f.write(f"LUT_3D_SIZE {n}\n" + "".join(f"{x:.5f} {y:.5f} {z:.5f}\n" for x, y, z in rgb))
     out = os.path.join(work, "take_graded.mp4")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", cur, "-vf", f"lut3d=file={cube}", "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
+    _timed(["ffmpeg", "-v", "error", "-y", "-i", cur, "-vf", f"lut3d=file={cube}", "-c:v", "libx264", "-crf", "16", "-preset", "veryfast",
                     "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out], check=True)
     return out
+
+
+def _timed(cmd: list[str], **kw):
+    """subprocess.run inside the job's time limits (pipeline._run)."""
+    from pipeline import _run
+
+    return _run(cmd, **kw)
+
+
+def _time_left(cap: float) -> float:
+    from pipeline import remaining
+
+    return max(30.0, min(cap, remaining()))
 
 
 ISSUE = re.compile(r"^\s*\[(ERROR|WARN )\]\s*([^:]+):\s*(.*)$")
 
 
 def check(spec_path: str) -> list[dict]:
-    out = subprocess.run([sys.executable, os.path.join(MG_SCRIPTS, "mograph.py"), "check", spec_path], capture_output=True, text=True, cwd=MG_SCRIPTS)
+    out = _timed([sys.executable, os.path.join(MG_SCRIPTS, "mograph.py"), "check", spec_path], capture_output=True, text=True, cwd=MG_SCRIPTS)
     issues = [{"severity": m.group(1).strip().lower(), "scene": m.group(2).strip(), "message": m.group(3).strip()} for m in map(ISSUE.match, (out.stdout + out.stderr).splitlines()) if m]
     if out.returncode and not any(i["severity"] == "error" for i in issues):
         tail = (out.stdout + out.stderr).strip().splitlines()
@@ -211,10 +226,23 @@ class Writer:
         self.messages: list[dict] = []
         self.style = style
 
-    def ask(self, text: str) -> dict:
+    def ask(self, text: str, log=None) -> dict:
+        """One reply, within WRITE_LIMIT_SEC and the job's own deadline: the read timeout alone
+        doesn't stop a stream that keeps trickling, so the elapsed time is checked as it streams."""
+        from pipeline import JobTimeout
+
         self.messages.append({"role": "user", "content": text})
-        with self.client.messages.stream(model=MODEL, max_tokens=32000, system=self.system, messages=self.messages, thinking={"type": "adaptive"}, output_config={"effort": "high"}) as stream:
+        budget = _time_left(WRITE_LIMIT_SEC)
+        t0 = time.time()
+        if log:
+            log(f"step write spec: started (time limit {budget / 60:.0f} min)")
+        with self.client.with_options(timeout=min(600.0, budget)).messages.stream(model=MODEL, max_tokens=32000, system=self.system, messages=self.messages, thinking={"type": "adaptive"}, output_config={"effort": "high"}) as stream:
+            for _ in stream:
+                if time.time() - t0 > budget:
+                    raise JobTimeout(f"Writing the edit took over {budget / 60:.0f} minutes and was stopped.")
             msg = stream.get_final_message()
+        if log:
+            log(f"step write spec: finished after {time.time() - t0:.0f}s ({msg.usage.output_tokens} tokens out)")
         if msg.stop_reason == "refusal":
             raise EngineError("the spec request was declined")
         if msg.stop_reason == "max_tokens":
@@ -251,7 +279,7 @@ def revise_prompt(issues: list[dict]) -> str:
     return f"The engine's check found these problems:\n{lines}\n\nFix every error and every graphic that covers the face, keep what works, and answer with the whole corrected spec JSON only."
 
 
-def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source") -> dict:
+def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source", stage=None, edit_limit: float | None = None) -> dict:
     """Writes, checks and renders a motion-graphics edit of cur into out. Returns metrics."""
     style = choose_style(history)
     words_path = os.path.join(work, "mg.words.json")
@@ -271,12 +299,12 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
         json.dump(spec, open(spec_path, "w"), indent=1)
         return spec
 
-    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level, aspect)))
+    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level, aspect), log))
     issues = check(spec_path)
     rounds = 1
     if needs_revision(issues):
         log(f"Motion graphics: revising ({sum(i['severity'] == 'error' for i in issues)} errors).")
-        spec = save(writer.ask(revise_prompt(issues)))
+        spec = save(writer.ask(revise_prompt(issues), log))
         issues = check(spec_path)
         rounds = 2
     bad = {i["scene"] for i in issues if i["severity"] == "error"}
@@ -288,7 +316,9 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
             raise EngineError("; ".join(f"{i['scene']}: {i['message']}" for i in issues if i["severity"] == "error")[:300])
     if not spec["scenes"]:
         raise EngineError("no scenes survived the check")
-    peak = run_tracked([py, os.path.join(MG_SCRIPTS, "mograph.py"), "render", spec_path, "--out", out], log, cwd=MG_SCRIPTS)
+    if stage:
+        stage("rendering")
+    peak = run_tracked([py, os.path.join(MG_SCRIPTS, "mograph.py"), "render", spec_path, "--out", out], log, cwd=MG_SCRIPTS, limit=edit_limit)
     return {
         "engine": "motion-graphics",
         "look": style,

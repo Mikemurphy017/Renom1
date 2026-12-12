@@ -63,6 +63,8 @@ def update(jid: str, **kw) -> None:
 
 def public(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "status", "stage", "error", "created_at", "updated_at", "metrics", "options")}
+    if job.get("status") == "processing" and job.get("started_at"):
+        out["running_sec"] = round(time.time() - job["started_at"])
     if job.get("status") == "done":
         out["output_url"] = f"/jobs/{job['id']}/output"
     return out
@@ -86,30 +88,87 @@ def download(url: str, dst: str) -> None:
         raise pipeline.JobError("The video was empty.")
 
 
+def mem_mb() -> int:
+    """The container's memory in use now (cgroup), for the step log."""
+    for p in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+        try:
+            return int(open(p).read()) // (1024 * 1024)
+        except (OSError, ValueError):
+            continue
+    return 0
+
+
+def finish(jid: str, **kw) -> None:
+    """Records the outcome unless the watchdog already failed the job."""
+    with lock:
+        if jobs[jid].get("status") == "failed":
+            return
+    update(jid, **kw)
+
+
 def run_job(jid: str) -> None:
     job = jobs[jid]
     work = job_dir(jid)
     logs: list[str] = job.setdefault("log", [])
-    log = lambda line: logs.append(str(line)[:400])
+    t_job = time.time()
+    clock = {"stage": "downloading", "at": t_job}
+
+    def log(line) -> None:
+        line = str(line)[:400]
+        logs.append(line)
+        # Step lines go to the service log too, so a stuck job shows where it stopped.
+        if line.startswith(("step ", "Motion graphics", "No ", "Skipping")):
+            print(f"[job {jid[:8]}] {line}", flush=True)
+
+    def stage(name: str) -> None:
+        now = time.time()
+        if name != clock["stage"]:
+            print(f"[job {jid[:8]}] {clock['stage']} done in {now - clock['at']:.0f}s; now {name} (memory {mem_mb()} MB)", flush=True)
+            clock.update(stage=name, at=now)
+        update(jid, stage=name)
+
+    with lock:
+        job["thread"] = threading.get_ident()
     try:
         update(jid, status="processing", stage="downloading", started_at=time.time())
+        print(f"[job {jid[:8]}] started (memory {mem_mb()} MB, time limit {pipeline.JOB_LIMIT_SEC / 60:.0f} min)", flush=True)
         src = os.path.join(work, "take.mp4")
         t = time.time()
         download(job["video_url"], src)
         dl = round(time.time() - t, 2)
         opts = pipeline.Options.parse(job.get("options"))
-        res = pipeline.process(src, work, opts, log, lambda s: update(jid, stage=s))
+        res = pipeline.process(src, work, opts, log, stage)
         res["metrics"]["steps"]["download"] = dl
-        update(jid, status="done", stage="done", output=res["output"], metrics=res["metrics"])
+        finish(jid, status="done", stage="done", output=res["output"], metrics=res["metrics"])
+        print(f"[job {jid[:8]}] done in {time.time() - t_job:.0f}s (engine {res['metrics'].get('engine', 'effects')}, peak {res['metrics'].get('peak_mb')} MB)", flush=True)
         try:
             os.remove(src)
         except OSError:
             pass
     except pipeline.JobError as e:
-        update(jid, status="failed", stage="failed", error=str(e))
+        print(f"[job {jid[:8]}] failed in {clock['stage']} after {time.time() - t_job:.0f}s: {e}", flush=True)
+        finish(jid, status="failed", stage="failed", error=str(e))
     except Exception as e:  # keep the worker alive
         log(traceback.format_exc()[-2000:])
-        update(jid, status="failed", stage="failed", error=f"Processing failed: {e.__class__.__name__}")
+        print(f"[job {jid[:8]}] crashed in {clock['stage']} after {time.time() - t_job:.0f}s: {e.__class__.__name__}: {str(e)[:300]}", flush=True)
+        finish(jid, status="failed", stage="failed", error=f"Processing failed: {e.__class__.__name__}")
+
+
+def watchdog() -> None:
+    """A backstop for a job stuck outside any step's own limit (e.g. a call that never returns):
+    past its deadline plus a grace period it's failed, so the app shows an error, and its step is killed."""
+    grace = 180
+    while True:
+        time.sleep(30)
+        now = time.time()
+        for jid, job in list(jobs.items()):
+            started = job.get("started_at")
+            if job.get("status") != "processing" or not started or now - started < pipeline.JOB_LIMIT_SEC + grace:
+                continue
+            print(f"[job {jid[:8]}] watchdog: still {job.get('stage')} after {(now - started) / 60:.0f} min; stopping it", flush=True)
+            if job.get("thread"):
+                pipeline.stop_thread(job["thread"])
+            update(jid, status="failed", stage="failed", error=f"The video took too long to finish (over {pipeline.JOB_LIMIT_SEC / 60:.0f} minutes) and was stopped.")
 
 
 def worker() -> None:
@@ -161,7 +220,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the caller gave up waiting; it asks again
 
     def authed(self) -> bool:
         got = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
@@ -244,6 +306,7 @@ def main() -> None:
     for _ in range(CONCURRENCY):
         threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=janitor, daemon=True).start()
+    threading.Thread(target=watchdog, daemon=True).start()
     port = int(os.environ.get("PORT", "8080"))
     print(f"reel-worker on :{port} ({'key set' if KEY else 'WORKER_KEY missing: all job calls refused'})", flush=True)
     # IPv6 and IPv4 both (Railway's private network is IPv6).

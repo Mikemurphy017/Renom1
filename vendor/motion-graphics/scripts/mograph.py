@@ -581,25 +581,46 @@ def apply_cuts(spec, ctx, tmp):
     tm = ctx.tm
     if not tm.cuts: return spec["input"]
     out = os.path.join(tmp, "cut.mp4"); k = len(tm.keep); has_a = ctx.info["has_audio"]; lines = []
+    # Each kept range has its own seeked input (Renom): trimming one shared stream several ways made
+    # ffmpeg hold every frame of the later ranges in memory until it reached them (over 1 GB for 90 s).
+    seg_inputs = []
     for i, (a, b) in enumerate(tm.keep):
-        lines.append(f"[0:v]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{i}]")
+        args, back, cut = segment_input(spec["input"], a, b); seg_inputs += args
+        lines.append(f"[{i + 1}:v]{back},{cut}[v{i}]")
         if has_a:
             d = b - a; f = min(0.012, d / 4)
             lines.append(f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS,afade=t=in:d={f:.3f},afade=t=out:st={d - f:.4f}:d={f:.3f}[a{i}]")
     lines.append("".join(f"[v{i}]" + (f"[a{i}]" if has_a else "") for i in range(k)) + f"concat=n={k}:v=1:a={1 if has_a else 0}[v]" + ("[a]" if has_a else ""))
     fc = os.path.join(tmp, "cuts.txt"); open(fc, "w").write(";\n".join(lines))
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", spec["input"], ffmpeg_fc_flag(), fc, "-map", "[v]"] + (["-map", "[a]"] if has_a else []) + \
-          ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-c:a", "pcm_s16le", out.replace(".mp4", ".mov")]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", spec["input"], *seg_inputs, ffmpeg_fc_flag(), fc, "-map", "[v]"] + (["-map", "[a]"] if has_a else []) + \
+          ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-threads", ENC_THREADS, "-c:a", "pcm_s16le", out.replace(".mp4", ".mov")]
     if subprocess.run(cmd).returncode: raise SystemExit("cut pass failed")
     return out.replace(".mp4", ".mov")
 
-def base_filters(ctx):
+# Encoder threads (Renom): ffmpeg sizes thread pools from the CPUs it can see, which on a shared
+# host can be dozens, and each H.264 encoder thread holds its own frames at 1080x1920.
+ENC_THREADS = str(max(1, int(os.environ.get("MOGRAPH_THREADS", "8"))))
+SEEK_LEAD = 0.5  # seconds decoded before a range starts, so its first frames match a straight read
+
+def segment_input(path, a, b):
+    """One range of a file as its own input (Renom): seeked to just before it, read a little past its
+    end and decoded on two threads, so many ranges side by side stay small in memory. Returns the
+    input args and the filter that puts its frames back on the file's own timeline and trims them to
+    exactly [a, b), the same frames a trim of the whole stream keeps (so sound and picture stay in sync)."""
+    s0 = max(0.0, a - SEEK_LEAD)
+    args = ["-threads", "2", "-ss", f"{s0:.6f}", "-t", f"{b - s0 + 0.25:.6f}", "-i", path]
+    return args, f"setpts=PTS+{s0:.6f}/TB", f"trim=start={a:.6f}:end={b:.6f},setpts=PTS-STARTPTS"
+
+def base_filters(ctx, src=None, first=1):
+    """The camera segments. Each one reads its own seeked input `first + i` (see segment_input) instead
+    of one stream split N ways, which held the later segments' frames in memory (3.4 GB for 90 s)."""
     segs = ctx.segments; W, H, fps = ctx.W, ctx.H, ctx.fps; bg = ctx.tk["bg"].lstrip("#")[:6]
-    lines = [f"[0:v]fps={fps},setsar=1,split={len(segs)}" + "".join(f"[s{i}]" for i in range(len(segs)))]
+    lines = []; inputs = []
     for i, s in enumerate(segs):
         dx, dy, dw, dh = [int(v) for v in s["dest"]]; dw, dh = dw // 2 * 2, dh // 2 * 2
         z = s.get("zoom")
-        ch = f"[s{i}]trim=start={s['a']:.4f}:end={s['b']:.4f},setpts=PTS-STARTPTS"
+        args, back, cut = segment_input(src, s["a"], s["b"]); inputs += args
+        ch = f"[{first + i}:v]{back},fps={fps},setsar=1,{cut}"
         if z and z["mode"] in ("smooth", "out"):
             x, y, w, h = s["crop"]
             ch += f",crop={int(w)}:{int(h)}:{int(x)}:{int(y)},scale={dw * 2}:{dh * 2}:flags=lanczos"
@@ -613,7 +634,7 @@ def base_filters(ctx):
         if (dw, dh) != (W, H): ch += f",pad={W}:{H}:{dx}:{dy}:color=0x{bg}"
         lines.append(ch + f",setsar=1[z{i}]")
     lines.append("".join(f"[z{i}]" for i in range(len(segs))) + f"concat=n={len(segs)}:v=1:a=0,setsar=1[base]")
-    return lines, "[base]"
+    return lines, "[base]", inputs
 
 def footage_ff(f, ctx):
     """Footage treatments (style guide sec. 16): bw, blur (units), darken (0-1)."""
@@ -664,9 +685,9 @@ def render(spec_path, out=None, draft=False, force=False, crf=18, keep=False):
             if seg is None: e.behind = False; continue
             m = Matte(e, ctx); clips[m.idx] = render_matte(ctx, src, m, os.path.join(tmp, f"{m.idx}.mov"), seg); els = els + [m]
     lap("graphics rendered")
-    lines, cur = base_filters(ctx); inputs = ["-i", src]; ni = 1
+    lines, cur, seg_inputs = base_filters(ctx, src, 1); inputs = ["-i", src, *seg_inputs]; ni = 1 + len(ctx.segments)
     for k, e in enumerate(sorted(els, key=lambda e: (z_order(e), e.start))):
-        inputs += ["-i", clips[e.idx]]
+        inputs += ["-threads", "2", "-i", clips[e.idx]]
         lines.append(f"[{ni}:v]setpts=PTS-STARTPTS+{e.start:.4f}/TB[e{k}]"); ni += 1
         lines.append(f"{cur}[e{k}]overlay=x={int(round(e.x))}:y={int(round(e.y))}:eof_action=pass:format=auto[v{k}]"); cur = f"[v{k}]"
         if e.kind == "scene" and isinstance(e.comp, mg_editorial.InsetVideo):
@@ -680,7 +701,7 @@ def render(spec_path, out=None, draft=False, force=False, crf=18, keep=False):
     au = spec.get("audio", {})
     af = ["-af", f"loudnorm=I={au.get('lufs', -16)}:TP=-1.5:LRA=11"] if au.get("normalize", True) and ctx.info["has_audio"] else []
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-nostats", *inputs, ffmpeg_fc_flag(), fc, "-map", "[vout]", "-map", "0:a?", *af,
-           "-c:v", "libx264", "-preset", "ultrafast" if draft else "veryfast", "-crf", str(28 if draft else crf),
+           "-c:v", "libx264", "-preset", "ultrafast" if draft else "veryfast", "-crf", str(28 if draft else crf), "-threads", ENC_THREADS,
            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", f"{ctx.duration:.3f}", "-movflags", "+faststart", out]
     if subprocess.run(cmd).returncode: raise SystemExit(f"final encode failed; graph kept at {fc}")
     lap("composited and encoded")

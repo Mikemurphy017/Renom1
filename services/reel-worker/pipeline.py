@@ -14,8 +14,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -102,28 +104,136 @@ class Options:
         return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history, clip_start, clip_end, aspect)
 
 
-def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None) -> int:
-    """Runs a step and returns its peak memory (MB), read from /proc while it runs."""
-    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    peak = 0
-    status = f"/proc/{p.pid}/status"
-    while True:
+# ── Time limits ──
+# A job may run JOB_LIMIT_SEC in all; the editing (render) step EDIT_LIMIT_SEC and
+# any other step STEP_LIMIT_SEC, never past the job's own deadline. A step that runs
+# over is killed and the job fails with an error instead of spinning forever.
+JOB_LIMIT_SEC = float(os.environ.get("JOB_LIMIT_SEC", "3600"))
+EDIT_LIMIT_SEC = float(os.environ.get("EDIT_LIMIT_SEC", "1800"))
+STEP_LIMIT_SEC = float(os.environ.get("STEP_LIMIT_SEC", "900"))
+
+_job = threading.local()  # per job thread: its deadline and the step running now
+_running: dict[int, subprocess.Popen] = {}  # thread id -> running step, so a watchdog can stop it
+
+
+class JobTimeout(JobError):
+    pass
+
+
+def start_clock(limit: float | None = None) -> None:
+    """Starts the current job's clock (called at the start of process)."""
+    _job.deadline = time.time() + (limit or JOB_LIMIT_SEC)
+
+
+def remaining() -> float:
+    return getattr(_job, "deadline", time.time() + JOB_LIMIT_SEC) - time.time()
+
+
+def check_time(what: str) -> None:
+    """Fails the job before a step starts when its time is already up."""
+    if remaining() <= 0:
+        raise JobTimeout(f"The video took too long to finish (over {JOB_LIMIT_SEC / 60:.0f} minutes) and was stopped before {what}.")
+
+
+def stop_thread(ident: int) -> bool:
+    """Kills the step a job thread is running now (and everything it started). Used by the watchdog."""
+    p = _running.get(ident)
+    if not p or p.poll() is not None:
+        return False
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
+        p.kill()
+    return True
+
+
+def group_rss_mb(pgid: int) -> int:
+    """Memory (MB) in use by a step and everything it started (its ffmpeg processes too)."""
+    total = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
         try:
-            with open(status) as f:
+            with open(f"/proc/{pid}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            if int(fields[2]) != pgid:  # field 5: process group
+                continue
+            with open(f"/proc/{pid}/status") as f:
                 for line in f:
-                    if line.startswith("VmHWM:"):
-                        peak = max(peak, int(line.split()[1]) // 1024)
-        except OSError:
-            pass
-        if p.poll() is not None:
-            break
-        time.sleep(0.25)
-    out = p.stdout.read() if p.stdout else ""
+                    if line.startswith("VmRSS:"):
+                        total += int(line.split()[1])
+                        break
+        except (OSError, IndexError, ValueError):
+            continue
+    return total // 1024
+
+
+def _name(cmd: list[str]) -> str:
+    return " ".join(os.path.basename(c) for c in cmd[1:3]) if len(cmd) > 1 else os.path.basename(cmd[0])
+
+
+def run_tracked(cmd: list[str], log, cwd: str | None = None, env: dict | None = None, limit: float | None = None) -> int:
+    """Runs a step with a time limit and returns its peak memory (MB), read from /proc while it runs.
+
+    Output goes to a file, not a pipe: a step that prints more than a pipe holds
+    would otherwise block on the write while we wait for it to exit, forever."""
+    name = _name(cmd)
+    budget = min(limit or STEP_LIMIT_SEC, max(1.0, remaining()))
+    check_time(name)
+    log(f"step {name}: started (time limit {budget / 60:.0f} min)")
+    t0 = time.time()
+    out_path = os.path.join(cwd or ".", f".step-{os.getpid()}-{threading.get_ident()}-{int(t0 * 1000)}.log")
+    if cwd is None or not os.access(cwd, os.W_OK):
+        import tempfile
+        out_path = os.path.join(tempfile.gettempdir(), os.path.basename(out_path))
+    with open(out_path, "w+") as out_f:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=out_f, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        _running[threading.get_ident()] = p
+        peak = 0
+        timed_out = False
+        tick = 0
+        try:
+            while p.poll() is None:
+                if tick % 4 == 0:  # about once a second
+                    peak = max(peak, group_rss_mb(p.pid))
+                tick += 1
+                if time.time() - t0 > budget:
+                    timed_out = True
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        p.kill()
+                    p.wait()
+                    break
+                time.sleep(0.25)
+        finally:
+            _running.pop(threading.get_ident(), None)
+        out_f.seek(0)
+        out = out_f.read()[-20000:]
+    try:
+        os.remove(out_path)
+    except OSError:
+        pass
+    took = time.time() - t0
     for line in out.splitlines()[-20:]:
         log(line)
+    log(f"step {name}: {'stopped' if timed_out else 'finished'} after {took:.0f}s, peak {peak} MB, exit {p.returncode}")
+    if timed_out:
+        raise JobTimeout(f"The video took too long to finish ({name} ran over {budget / 60:.0f} minutes) and was stopped.")
+    if p.returncode in (-signal.SIGKILL, 137):
+        raise JobError(f"{name} was stopped, most likely because the worker ran out of memory (peak {peak} MB).")
     if p.returncode != 0:
-        raise JobError(f"{os.path.basename(cmd[1]) if len(cmd) > 1 else cmd[0]} failed: {out.strip().splitlines()[-1] if out.strip() else p.returncode}")
+        raise JobError(f"{name} failed: {out.strip().splitlines()[-1] if out.strip() else p.returncode}")
     return peak
+
+
+def _run(cmd: list[str], limit: float | None = None, **kw) -> subprocess.CompletedProcess:
+    """A short ffmpeg/ffprobe call with a time limit (raises JobTimeout instead of hanging)."""
+    budget = min(limit or STEP_LIMIT_SEC, max(1.0, remaining()))
+    try:
+        return subprocess.run(cmd, timeout=budget, **kw)
+    except subprocess.TimeoutExpired:
+        raise JobTimeout(f"The video took too long to finish ({_name(cmd)} ran over {budget / 60:.0f} minutes) and was stopped.")
 
 
 def cut_range(src: str, start: float, end: float, dst: str) -> str:
@@ -131,14 +241,14 @@ def cut_range(src: str, start: float, end: float, dst: str) -> str:
     cmd = ["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0.0, start):.3f}", "-i", src, "-t", f"{end - start:.3f}",
            "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = _run(cmd, capture_output=True, text=True)
     if p.returncode != 0 or not os.path.exists(dst):
         raise JobError(f"Couldn't cut the clip: {(p.stderr or '').strip()[-200:]}")
     return dst
 
 
 def probe_size(src: str) -> tuple[int, int]:
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation",
+    out = _run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation",
                           "-of", "json", src], capture_output=True, text=True).stdout
     st = (json.loads(out or "{}").get("streams") or [{}])[0]
     w, h = int(st.get("width") or 0), int(st.get("height") or 0)
@@ -152,13 +262,13 @@ def vertical(src: str, dst: str) -> str:
     if not w or not h or h >= w * 1.7:
         return src
     vf = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920:flags=lanczos,setsar=1"
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+    p = _run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                         "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", dst], capture_output=True, text=True)
     return dst if p.returncode == 0 and os.path.exists(dst) else src
 
 
 def probe_duration(src: str) -> float:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", src], capture_output=True, text=True, check=True).stdout
+    out = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", src], capture_output=True, text=True, check=True).stdout
     return float(out.strip() or 0)
 
 
@@ -260,6 +370,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
     env = dict(os.environ)
     metrics: dict = {"steps": {}}
     t_all = time.time()
+    start_clock()
     peak = 0
     cur = src
     dur_in = probe_duration(src)
@@ -313,7 +424,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
 
             grade = next((str(e).split(":", 1)[1] if ":" in str(e) else "warm" for e in opts.effects if str(e).startswith("grade")), None)
             src_mg = mograph_engine.grade_footage(cur, grade, work, SCRIPTS) if grade in GRADES else cur
-            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect)
+            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect, stage, EDIT_LIMIT_SEC)
             peak = max(peak, got.pop("peak_mb", 0))
             metrics.update(got)
             metrics["steps"]["render"] = round(time.time() - t, 2)
@@ -323,6 +434,8 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
             metrics["words"] = len(words)
             return {"output": out, "metrics": metrics}
         except Exception as e:  # noqa: BLE001 - any failure falls back to the other engine
+            if isinstance(e, JobTimeout) and remaining() < 300:
+                raise  # no time left for the other engine either
             log(f"Motion graphics failed ({type(e).__name__}: {str(e)[:200]}); using the effects engine.")
             metrics["fallback"] = f"{type(e).__name__}: {str(e)[:200]}"
 
@@ -373,11 +486,11 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
         cmd = [py, os.path.join(SCRIPTS, "fx.py"), "--plan", plan_path, cur, out]
         if not opts.sfx:
             cmd.append("--no-sfx")
-        peak = max(peak, run_tracked(cmd, log, cwd=SCRIPTS, env=env))
+        peak = max(peak, run_tracked(cmd, log, cwd=SCRIPTS, env=env, limit=EDIT_LIMIT_SEC))
         metrics["steps"]["render"] = round(time.time() - t, 2)
     else:
         # Nothing to draw: the (trimmed) take is the result.
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", cur, "-c", "copy", "-movflags", "+faststart", out], check=True)
+        _run(["ffmpeg", "-v", "error", "-y", "-i", cur, "-c", "copy", "-movflags", "+faststart", out], check=True)
     metrics["total_sec"] = round(time.time() - t_all, 2)
     metrics["peak_mb"] = peak
     metrics["words"] = len(words)

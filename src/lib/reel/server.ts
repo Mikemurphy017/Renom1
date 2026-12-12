@@ -64,6 +64,8 @@ export interface ReelJob {
   workerId?: string;
   status: "working" | "ready" | "failed";
   stage?: string;
+  /** When the current stage began (a job stuck in one stage too long is failed). */
+  stageSince?: string;
   error?: string;
   /** The finished file in Renom's storage. */
   uploadId?: string;
@@ -176,6 +178,8 @@ const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloa
 export const stageText = (s?: string) => STAGE_TEXT[s ?? ""] ?? "Working on it";
 
 const busy = new Map<string, Promise<ReelJob | null>>();
+/** A job whose stage hasn't moved in this long is treated as stuck (the worker's own limit is 60 minutes a job). */
+const STUCK_MS = 75 * 60_000;
 
 /** Looks at one job and, when the worker is done, copies the result into Renom's storage. */
 export function advanceReel(id: string): Promise<ReelJob | null> {
@@ -201,7 +205,11 @@ export function advanceReel(id: string): Promise<ReelJob | null> {
     }
     if (w.status !== "done") {
       if (w.stage !== job.stage) {
-        job.stage = w.stage;
+        Object.assign(job, { stage: w.stage, stageSince: now() });
+        await saveJob(job);
+      } else if (w.stage !== "queued" && Date.now() - Date.parse(job.stageSince ?? job.createdAt) > STUCK_MS) {
+        // The worker has its own time limits; this catches one that stopped reporting progress.
+        Object.assign(job, { status: "failed", stage: "failed", error: "The video got stuck while being finished and was stopped. Please try again." });
         await saveJob(job);
       }
       return job;

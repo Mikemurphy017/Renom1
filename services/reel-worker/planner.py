@@ -150,7 +150,9 @@ def ask_claude(words: list[dict], dur: float, level: str, name: str, look: str =
         f"Transcript, each word with its start time in seconds:\n{transcript}\n\n{catalog_text(level)}\n\n{look_text(look, history)}\n\n"
         'Answer with JSON only: {"effects": [{"fx": "...", "start": 0.0, "end": 2.0, ...options}], "keywords": ["names and numbers to highlight in the captions"]}'
     )
-    client = anthropic.Anthropic()
+    from pipeline import remaining
+
+    client = anthropic.Anthropic(timeout=max(30.0, min(300.0, remaining())), max_retries=1)
     msg = client.messages.create(model=MODEL, max_tokens=4000, system=SYSTEM, messages=[{"role": "user", "content": prompt}])
     text = "".join(getattr(b, "text", "") for b in msg.content)
     m = re.search(r"\{.*\}", text, re.S)

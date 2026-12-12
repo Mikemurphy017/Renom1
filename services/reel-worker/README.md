@@ -97,6 +97,11 @@ own storage, then deletes the job.
 3. Variables on the worker: `WORKER_KEY` (a long random secret) and
    `ANTHROPIC_API_KEY` (a reference to the app's, e.g. `${{Renom1.ANTHROPIC_API_KEY}}`). Optional:
    `WORKER_CONCURRENCY` (default 1), `WHISPER_MODEL` (build-time, default `small`).
+   Time limits (seconds): `JOB_LIMIT_SEC` (whole job, default 3600), `EDIT_LIMIT_SEC`
+   (the edit/render step, default 1800), `STEP_LIMIT_SEC` (any other step, default 900),
+   `WRITE_LIMIT_SEC` (writing the edit plan, default 900). A step that runs over is
+   stopped and the job fails with a clear error; each step's time and peak memory is
+   logged as `[job xxxxxxxx] step …`.
 4. Give it a private domain (or public), and at least **2 GB RAM, 2+ vCPU**.
 5. Variables on the **Renom app**:
    - `REEL_WORKER_URL` – the worker's URL, e.g. `http://reel-worker.railway.internal:8080`
