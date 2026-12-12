@@ -29,5 +29,11 @@ Changes made here:
   judged per run of phrases, since the background changes under them. `MOGRAPH_LEGIBILITY=0` turns
   it off. Each change is logged as `[mograph] legibility: ...`.
 
+- **Captions never sit on a graphic** (`scripts/mograph.py`: `keep_captions_clear`, end of `build`).
+  For every stretch where an overlay graphic would cover a caption track (explicit positions, and on
+  grid_stack boards, where captions follow the speaker card), the captions move to the nearest clear
+  spot for that stretch: above the card, then just below or above the graphic, never over the face.
+  With no clear spot they stay hidden until the graphic leaves.
+
 Everything else is as shipped by the skill. When the skill is updated, copy the new
 version over this folder and re-apply the changes above.

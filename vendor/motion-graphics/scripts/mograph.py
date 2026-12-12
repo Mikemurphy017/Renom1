@@ -333,9 +333,58 @@ def build(spec, draft=False):
         de = Disclosure(ctx, d); de.idx = f"disclosure_{i + 1}"; els.append(de)
     if spec.get("progress_bar"):
         pe = ProgressBar(ctx, spec["progress_bar"] if isinstance(spec["progress_bar"], dict) else {}); pe.idx = "progress_bar"; els.append(pe)
+    keep_captions_clear(ctx, els)
     for e in els:  # clamp to the output timeline
         if e.start + e.dur > ctx.duration + 0.01: e.dur = max(0.1, ctx.duration - e.start)
     return ctx, els
+
+def keep_captions_clear(ctx, els):
+    """Captions never sit on a graphic (Renom). Overlay graphics are placed around the captions where
+    they can be, but a graphic given an explicit position, or any graphic on a grid_stack board (whose
+    captions follow the speaker card), can land on them. For every stretch where a graphic would cover
+    a caption track, the captions move to the nearest clear spot for that stretch (above the card,
+    below or above the graphic, never over the face) or, if there is none, stay hidden until it leaves."""
+    pad = 18 * ctx.u; L, T, R, B = ctx.safe_box()
+    gfx = [e for e in els if e.kind in ("lower_third", "callout") or
+           (e.kind == "scene" and e.layout == "overlay" and not getattr(e, "behind", False))]
+    for cap in [e for e in els if e.kind == "captions"]:
+        tw_ = cap.maxw / SS; x0 = (ctx.W - tw_) / 2
+        def cap_box(y): return (x0, y, x0 + tw_, y + cap.h)
+        def shown(a, b):   # parts of [a, b) where this track would show
+            parts = [(a, b)] if not cap.only else [(max(a, p), min(b, q)) for p, q in cap.only if min(b, q) > max(a, p)]
+            return [(p, q) for p, q in parts if not any(h0 <= p and q <= h1 for h0, h1 in cap.hide)]
+        hits = []
+        for g in gfx:
+            if inter(cap_box(cap.y), expand(g.box(), pad)) <= 0: continue
+            hits += shown(max(cap.start, g.start - 0.15), min(cap.start + cap.dur, g.start + g.dur + 0.15))
+        hits.sort(); wins = []
+        for a, b in hits:
+            if wins and a <= wins[-1][1]: wins[-1][1] = max(wins[-1][1], b)
+            else: wins.append([a, b])
+        for k, (a, b) in enumerate(wins):
+            active = [g.box() for g in gfx if min(b, g.start + g.dur) > max(a, g.start)]
+            face = ctx.face_box_out(a, b)
+            cands = []
+            if ctx.canvas is not None:
+                dy = ctx.seg_at((a + b) / 2)["dest"][1]
+                cands.append(dy - 40 * ctx.u - cap.h)                     # above the speaker card
+            for gb in active:
+                cands += [gb[3] + pad, gb[1] - pad - cap.h]               # just below / above the graphic
+            new_y = None
+            for y in cands:
+                bx = cap_box(y)
+                if y < T or y + cap.h > B: continue
+                if any(inter(bx, expand(gb, pad)) > 0 for gb in active): continue
+                if face and inter(bx, expand(face, 0.04 * ctx.W)) > 0: continue
+                new_y = y; break
+            cap.hide.append((a, b))
+            if new_y is None:
+                ctx.issue("info", f"captions hidden {a:.1f}-{b:.1f}s: a graphic covers their place and there is no clear spot"); continue
+            c2 = dict(cap.cfg); c2["position"] = (new_y + cap.h / 2) / ctx.H
+            c2["_only"] = [(a, b)]; c2["_hide"] = [h for h in cap.hide if h != (a, b)]
+            moved = Captions(ctx, ctx.words_out, c2); moved.idx = f"{cap.idx}_moved{k + 1}"
+            moved.only = [(a, b)] if not cap.only else [(max(a, p), min(b, q)) for p, q in cap.only if min(b, q) > max(a, p)]
+            els.append(moved)
 
 def z_order(e):
     if e.kind == "canvas": return -3
@@ -361,6 +410,8 @@ LUM_MID = 0.179    # luminance where white and black text have equal contrast: a
 def _needs_legibility(e):
     if e.kind == "captions": return e.style != "strip"            # strip draws its own bar
     if e.kind == "disclosure": return True
+    # panel-less overlays: letters straight on the picture, or cards (chat bubbles) that need an edge
+    # to stand off a board of the same colour; the soft backing gives them one
     if e.kind == "scene": return e.layout == "overlay" and not e.comp.wants_panel
     return False
 
