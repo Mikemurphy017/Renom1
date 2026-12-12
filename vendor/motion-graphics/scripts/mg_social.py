@@ -333,6 +333,7 @@ class CanvasFrame(Element):
         s = self.c.seg_at(t); return (self.c.canvas_mode_at(t), tuple(int(v) for v in s["dest"]), s.get("kind"))
     def draw(self, img, t):
         c, u, T = self.c, self.u, self.T; W, H = img.size; mode = c.canvas_mode_at(t); s = c.seg_at(t)
+        if s.get("kind") == "frame": return   # card switched off: the speaker fills the frame, no board over them
         bg = T["canvas_dark"] if mode == "dark" else T["canvas_light"]; gl = T["grid_dark"] if mode == "dark" else T["grid_light"]
         rect(img, (0, 0, W, H), rgba(bg))
         g = T.get("grid_size", 132) * u; lw = max(2, int(2 * u)); d = ImageDraw.Draw(img)
@@ -345,9 +346,10 @@ class CanvasFrame(Element):
             top = Image.new("RGBA", fade.size, rgba(bg)); top.putalpha(fade.transpose(Image.FLIP_TOP_BOTTOM).point(lambda v: int(v * 0.9)))
             img.alpha_composite(top, (0, 0)); bot = Image.new("RGBA", fade.size, rgba(bg)); bot.putalpha(fade.point(lambda v: int(v * 0.9)))
             img.alpha_composite(bot, (0, H - fade.size[1]))
-        if s.get("kind") != "card": return
-        dx, dy, dw, dh = [v * SS for v in s["dest"]]; r = T.get("card_radius", 30) * u
-        shadow(img, (dx, dy + 10 * u, dx + dw, dy + dh + 10 * u), r, 26 * u, 0.30 if mode != "dark" else 0.6)
+        if s.get("kind") not in ("card", "split"): return
+        dx, dy, dw, dh = [v * SS for v in s["dest"]]; card = s.get("kind") == "card"
+        r = T.get("card_radius", 30) * u if card else 0   # split screen: a square window on the speaker's half
+        if card: shadow(img, (dx, dy + 10 * u, dx + dw, dy + dh + 10 * u), r, 26 * u, 0.30 if mode != "dark" else 0.6)
         hole = Image.new("L", (W, H), 255); ImageDraw.Draw(hole).rounded_rectangle((dx, dy, dx + dw, dy + dh), radius=int(r), fill=0)
         from PIL import ImageChops
         img.putalpha(ImageChops.multiply(img.getchannel("A"), hole))

@@ -174,7 +174,7 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
   return job;
 }
 
-const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", planning: "Planning your edit", rendering: "Adding captions, motion graphics and sound", copying: "Saving the finished video", done: "Done" };
+const STAGE_TEXT: Record<string, string> = { queued: "Waiting its turn", downloading: "Getting your take", trimming: "Cutting the pauses", transcribing: "Listening for every word", planning: "Planning your edit", captioning: "Adding captions", rendering: "Adding captions, motion graphics and sound", copying: "Saving the finished video", done: "Done" };
 export const stageText = (s?: string) => STAGE_TEXT[s ?? ""] ?? "Working on it";
 
 const busy = new Map<string, Promise<ReelJob | null>>();

@@ -2532,7 +2532,7 @@ STOP = set("a an the and or but so to of in on at for with by from as is are was
            "i'll i've you you're your we our they their he she his her my me us them do does did not no yes just like can will "
            "would could should has have had than then there here what when where who why how all any some more most very really "
            "also only even about into over up out if".split())
-CAP = {'shadow': (3, 20, 0.3), 'clean': (3, 22, 0.3), 'bold': (1, 40, 0.3), 'pill': (3, 16, 0.3), 'grey': (6, 32, 0.5), 'paper': (8, 46, 0.6)}  # words, characters, pause
+CAP = {'shadow': (4, 26, 0.3), 'clean': (3, 22, 0.3), 'bold': (1, 40, 0.3), 'pill': (3, 16, 0.3), 'grey': (6, 32, 0.5), 'paper': (8, 46, 0.6)}  # words, characters, pause
 
 
 def nword(w): return re.sub(r"[^\w%$+#/'-]", '', w).lower().strip("'")
@@ -2557,9 +2557,13 @@ def cap_blocks(words, style, keys, kmax=1, one=False):
     for w in words:
         t = str(w['w']).strip()
         if not t: continue
-        if cur and not one and (len(cur) >= mw or len(' '.join(x['w'] for x in cur) + ' ' + t) > mc or w['s'] - cur[-1]['e'] > gap
-                                or cur[-1]['w'][-1] in '.,!?;:'):
-            blocks.append(cur); cur = []
+        punct = cur and (cur[-1]['w'][-1] in '.!?' or (cur[-1]['w'][-1] in ',;:' and len(cur) >= 2))
+        if cur and not one and (len(cur) >= mw or len(' '.join(x['w'] for x in cur) + ' ' + t) > mc or w['s'] - cur[-1]['e'] > gap or punct):
+            carry = []
+            # Renom: a block never ends on "the" / "your" / "and" when it was cut for length: that word leads the next one
+            if not punct and w['s'] - cur[-1]['e'] <= gap and len(cur) > 1 and nword(cur[-1]['w']) in STOP:
+                carry = [cur.pop()]
+            blocks.append(cur); cur = carry
         cur.append(dict(w, w=t, mid=not sent)); sent = t[-1] in '.!?'
     if cur: blocks.append(cur)
     out = []
@@ -2582,7 +2586,7 @@ def cap_word_imgs(block, u, style, dark=False):
     dark=True (Renom): near-black letters with a soft white glow, for a light background."""
     ink, glow = ((24, 24, 28), (255, 255, 255)) if dark else ((255, 255, 255), (0, 0, 0))
     if style == 'clean': fs = lambda k: font('didoneib', 84 * u * fit) if k else font('montb', 62 * u * fit); space, maxw = 22 * u, 960 * u
-    elif style == 'shadow': fs = lambda k: font('montb', 66 * u * fit); space, maxw = 20 * u, 900 * u
+    elif style == 'shadow': fs = lambda k: font('montb', 60 * u * fit); space, maxw = 18 * u, 820 * u
     else: fs = lambda k: font('popx', (96 if k else 84) * u * fit); space, maxw = 26 * u, 960 * u
     fit = 1.0
     txt = [(w['w'].lower() if style == 'clean' else w['w']).rstrip('.,;:') or w['w'] for w in block]
@@ -2594,11 +2598,10 @@ def cap_word_imgs(block, u, style, dark=False):
     for w, t in zip(block, txt):
         f = fs(w['k']); wd = f.getlength(t); im = Image.new('RGBA', (int(wd) + 2 * pad, hgt), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
         if style == 'shadow':
-            # Renom: plain white heavy sans with a soft shadow; a keyword sits on a brick-red rounded box.
-            if w['k']:
-                bx = f.getbbox(t, anchor='ls'); px_ = 14 * u
-                d.rounded_rectangle([pad + bx[0] - px_, pad + asc + bx[1] - px_ * 0.7, pad + bx[2] + px_, pad + asc + bx[3] + px_ * 0.7], 12 * u, fill=(200, 82, 74, 255))
-            d.text((pad, pad + asc), t, font=f, fill=((255, 255, 255) if w['k'] else ink) + (255,), anchor='ls')
+            # Renom house captions: white sans, sentence case, soft shadow; a keyword turns the gold accent
+            # (darkened on light backgrounds), the same treatment as the main caption engine.
+            key = (122, 92, 24) if dark else (201, 174, 110)
+            d.text((pad, pad + asc), t, font=f, fill=(key if w['k'] else ink) + (255,), anchor='ls')
             im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 22 * u, 150, 0, glow), soft_shadow(im, 6 * u, 110, int(3 * u), glow)), im)
         elif style == 'clean':
             key = (150, 96, 0) if dark else (255, 226, 122)
@@ -2615,7 +2618,7 @@ def cap_word_imgs(block, u, style, dark=False):
 
 def cap_pill(text, u, style):
     if style == 'pill': f, bg, r, h, padx = font('ui7', 64 * u), (22, 22, 28, 158), 20 * u, 88 * u, 22 * u
-    else: f, bg, r, h, padx = font('ui7', 46 * u), (58, 58, 62, 225), 14 * u, None, 20 * u
+    else: f, bg, r, h, padx = font('ui7', 54 * u), (58, 58, 62, 225), 14 * u, None, 22 * u
     while f.getlength(text) > 900 * u and f.size > 12: f = ImageFont.truetype(f.path, int(f.size * 0.92)); f.set_variation_by_axes([32, 700])
     asc, desc = f.getmetrics(); h = h or asc + desc + 14 * u; w = f.getlength(text) + 2 * padx; pad = int(16 * u)
     im = Image.new('RGBA', (int(w) + 2 * pad, int(h) + 2 * pad), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -2645,7 +2648,9 @@ def light_behind(c, x0, y0, x1, y1, share=0.6):
 def fx_captions(c, e):
     hide = cached(e, 'hide', lambda: [tuple(float(x) for x in h.split('-')[:2]) for h in str(e.o.get('hide', '')).split('|') if '-' in h])
     if c.act & CAP_HIDE or any(a <= c.t < b for a, b in hide): return
-    style = e.o.get('style', 'clean'); style = style if style in ('clean', 'bold', 'pill', 'grey', 'shadow') else 'clean'; u = c.W / 1080
+    # Renom: one caption look. clean / bold / pill are retired (lower-case, one-word flashes, off-centre) and draw
+    # as the house style; grey stays as the minimal option.
+    style = e.o.get('style', 'shadow'); style = 'grey' if style == 'grey' else 'shadow'; u = c.W / 1080
     bl = cached(e, 'blocks', lambda: cap_blocks(e.words, style, key_set(e), 0 if style == 'grey' else 1))
     j = e.state.get('j', 0)
     while j + 1 < len(bl) and bl[j + 1][1] <= c.t: j += 1
@@ -2654,11 +2659,12 @@ def fx_captions(c, e):
     b = bl[j][0]
     fx_, fy_, fw_ = e.med; chin = fy_ + fw_ * 0.75
     if e.o.get('y') is not None: yc = float(e.o['y']) * c.H
-    elif style in ('clean', 'shadow'): yc = clamp(fy_ + fw_ * 1.5, c.H * 0.55, c.H * 0.8)
+    elif style == 'shadow': yc = c.H * (0.70 if c.H > c.W else 0.86)   # the house caption band, clear of platform buttons
     else: yc = c.H * {'bold': 0.77, 'pill': 0.766, 'grey': 0.693}[style]
     if style in ('clean', 'bold', 'shadow'):
         words, total, hgt = cached(e, ('w', j), lambda: cap_word_imgs(b, u, style))
         yc = max(yc, chin + hgt * 0.35) if e.o.get('y') is None else yc
+        if style == 'shadow' and e.o.get('y') is None: yc = min(yc, c.H * (0.80 if c.H > c.W else 0.90))   # never into the platform-button band
         if c.cardbot: yc = c.cardbot + hgt * 0.42
         # Renom: white letters must not sit on a light background. Look at what's behind this line the
         # first time it shows; if it is mostly light, use dark letters with a white glow instead.

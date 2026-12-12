@@ -39,3 +39,9 @@ full-scene effects (`NO_MOVE`) are left alone. Tests: `services/reel-worker/test
   clean, bold and shadow caption styles look at the frame behind each caption line when it first
   shows; if it is mostly light, that line uses near-black letters with a soft white glow (keywords
   in a dark gold) instead of white letters with a dark shadow.
+
+- **One caption look in the fallback engine** (`scripts/fx.py`: `fx_captions`, `cap_blocks`,
+  `cap_word_imgs`, `cap_pill`): clean, bold and pill are retired and draw as the house style
+  (white sans, sentence case, soft shadow, keywords in the gold accent, centred at 70% down on 9:16
+  and never into the platform-button band); grey stays as the minimal option at 54 px. Blocks no
+  longer break at every comma or end on "the"/"your"/"and" when cut for length.

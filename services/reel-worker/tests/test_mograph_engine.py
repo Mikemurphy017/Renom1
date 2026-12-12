@@ -57,7 +57,31 @@ class Sanitize(unittest.TestCase):
     def test_caption_choice_wins(self):
         self.assertEqual(mg.sanitize(RAW, "sage_proof", "none", PATHS)["captions"], False)
         self.assertEqual(mg.sanitize(RAW, "sage_proof", "pill", PATHS)["captions"]["style"], "box")
-        self.assertEqual(self.spec["captions"]["style"], "strip")
+        # Claude's own caption block (style, size, position ...) never survives: the house standard does
+        self.assertEqual(self.spec["captions"], {"style": "highlight"})
+
+    def test_captions_are_always_on_and_keep_one_identity(self):
+        raw = dict(RAW, captions=False)
+        self.assertEqual(mg.sanitize(raw, "sage_proof", "auto", PATHS)["captions"], {"style": "highlight"})
+        raw = dict(RAW, captions={"style": "box", "size": 30, "position": 0.2, "color": "#000", "font": "x.ttf"})
+        self.assertEqual(mg.sanitize(raw, "executive_minimalist", "auto", PATHS)["captions"], {"style": "highlight"})
+        # each look's own caption system: the editorial bar and the board captions stay for every option
+        self.assertEqual(mg.caption_spec("contextual_editorial", "bold"), {"style": "strip"})
+        self.assertEqual(mg.caption_spec("grid_stack", "clean"), {"style": "stack"})
+        self.assertEqual(mg.caption_spec("cinematic_editorial", "auto"), {"style": "plain"})
+        self.assertEqual(mg.caption_spec("high_retention_social", "grey"), {"style": "plain"})
+        self.assertEqual(mg.caption_spec("financial_intelligence", "shadow", ["Roth IRA", ""]), {"style": "highlight", "keywords": ["Roth IRA"]})
+
+    def test_caption_behavior_survives(self):
+        raw = dict(RAW, scenes=[{"scene_id": "end", "start": 1, "end": 3, "layout": "full_screen", "component": "end_card", "caption_behavior": "hide"}])
+        self.assertEqual(mg.sanitize(raw, "executive_minimalist", "auto", PATHS)["scenes"][0]["caption_behavior"], "hide")
+
+    def test_check_reads_info_lines(self):
+        m = mg.ISSUE.match("  [INFO ] captions: 2 of 40 caption phrases are on screen under 0.5s")
+        self.assertEqual((m.group(1).strip(), m.group(2)), ("INFO", "captions"))
+        notes = mg.caption_notes([{"severity": "warn", "scene": "captions", "message": "3 of 90 spoken words have no caption"},
+                                  {"severity": "warn", "scene": "s1", "message": "graphic covers 20% of the face"}])
+        self.assertEqual(notes, ["warn: 3 of 90 spoken words have no caption"])
 
 
 class Style(unittest.TestCase):

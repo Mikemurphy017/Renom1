@@ -32,8 +32,29 @@ STYLE_REFS = {"contextual_editorial": "style-contextual-editorial.md", "sage_pro
 # Components that need the creator's own media, handles or third-party marks.
 NO_MEDIA = {"image", "screenshot", "collage", "mosaic", "inset_video", "polaroids", "logos", "proof_frame", "follow_card"}
 CAPTION_MAP = {"shadow": "highlight", "bold": "box", "pill": "box", "clean": "plain", "grey": "plain"}
+# Each look's own caption design. Captions keep one identity from video to video: the app option picks a
+# treatment within it (standard / minimal / social box), never a look's typography the option would break.
+NATIVE_CAPTIONS = {"cinematic_editorial": "plain", "contextual_editorial": "strip", "grid_stack": "stack"}
+OWN_CAPTIONS = {"strip", "stack"}   # the editorial bar and the board captions are part of their look: kept for every option
+
+
+def caption_spec(style: str, captions_style: str, keywords: list | None = None):
+    """The captions block for a spec. Claude never sets caption size, position, colour or font: those are
+    fixed so every video's captions look the same. False only when the advisor turned captions off."""
+    if captions_style == "none":
+        return False
+    native = NATIVE_CAPTIONS.get(style, "highlight")
+    if native in OWN_CAPTIONS or captions_style in ("auto", "shadow"):
+        cap = native
+    else:
+        cap = CAPTION_MAP.get(captions_style, native)
+    out = {"style": cap}
+    kw = [str(k)[:40] for k in (keywords or []) if str(k).strip()][:20]
+    if kw:
+        out["keywords"] = kw
+    return out
 TOP_KEYS = {"style", "brand", "tighten_pauses", "cuts", "zooms", "captions", "transitions", "disclosures", "scenes", "canvas"}
-SCENE_KEYS = {"scene_id", "start", "end", "layout", "component", "params", "purpose", "accuracy_notes", "zoom", "position", "speaker_side", "transition", "behind_subject", "hypothetical", "surface", "footage"}
+SCENE_KEYS = {"scene_id", "start", "end", "layout", "component", "params", "purpose", "accuracy_notes", "zoom", "position", "speaker_side", "transition", "behind_subject", "hypothetical", "surface", "footage", "caption_behavior"}
 FOOTAGE_KEYS = {"bw", "blur", "darken", "invert"}  # looks on the speaker footage, never other media
 MEDIA_PATH = re.compile(r"\.(png|jpe?g|gif|webp|svg|mp4|mov|m4v|webm|mp3|wav|m4a|ttf|otf)$|^(https?:|/|\.\./)", re.I)
 
@@ -60,6 +81,13 @@ questions. The engine checks your spec and will send you its findings once.
   pull-back) and give each beat its own treatment.
 - Keep graphics off the face: prefer position "auto", and use behind_subject only
   for big type that should sit behind the speaker.
+- Captions are always on and Renom sets them: leave "captions" out of the spec
+  (its style, size, position, colour and font are fixed so every video's captions
+  look the same). Every look has running captions, sage_proof included.
+- Keep the caption band clear. On 9:16 the captions sit about 62% to 78% of the
+  way down the frame (on grid_stack boards, just above or below the speaker card);
+  put overlays above that band or behind the speaker, never in it. If a graphic
+  must sit low, Renom moves the captions out of its way for whole phrases.
 """
 
 
@@ -112,7 +140,7 @@ def _no_paths(v):
     return v
 
 
-def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: str = "source") -> dict:
+def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: str = "source", keywords: list | None = None) -> dict:
     """Turns Claude's spec into one that is safe to render unreviewed."""
     from planner import BANNED
 
@@ -144,11 +172,7 @@ def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: st
         s["scene_id"] = re.sub(r"[^\w-]", "_", str(s.get("scene_id") or f"s{len(scenes) + 1}"))[:40]
         scenes.append(s)
     spec["scenes"] = scenes
-    if captions_style == "none":
-        spec["captions"] = False
-    elif captions_style in CAPTION_MAP:
-        cap = spec.get("captions") if isinstance(spec.get("captions"), dict) else {}
-        spec["captions"] = {**cap, "style": CAPTION_MAP[captions_style]}
+    spec["captions"] = caption_spec(style, captions_style, keywords)
     spec["approved_figures"] = []
     if aspect == "9:16":
         spec["format"] = {"aspect": "9:16"}  # the engine reframes around the face
@@ -192,7 +216,7 @@ def _time_left(cap: float) -> float:
     return max(30.0, min(cap, remaining()))
 
 
-ISSUE = re.compile(r"^\s*\[(ERROR|WARN )\]\s*([^:]+):\s*(.*)$")
+ISSUE = re.compile(r"^\s*\[(ERROR|WARN |INFO )\]\s*([^:]+):\s*(.*)$")
 
 
 def check(spec_path: str) -> list[dict]:
@@ -279,7 +303,7 @@ def revise_prompt(issues: list[dict]) -> str:
     return f"The engine's check found these problems:\n{lines}\n\nFix every error and every graphic that covers the face, keep what works, and answer with the whole corrected spec JSON only."
 
 
-def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source", stage=None, edit_limit: float | None = None) -> dict:
+def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source", stage=None, edit_limit: float | None = None, keywords: list | None = None) -> dict:
     """Writes, checks and renders a motion-graphics edit of cur into out. Returns metrics."""
     style = choose_style(history)
     words_path = os.path.join(work, "mg.words.json")
@@ -295,7 +319,7 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
     spec_path = os.path.join(work, "mg.edit.json")
 
     def save(raw):
-        spec = sanitize(raw, style, captions_style, paths, aspect)
+        spec = sanitize(raw, style, captions_style, paths, aspect, keywords)
         json.dump(spec, open(spec_path, "w"), indent=1)
         return spec
 
@@ -324,6 +348,34 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
         "look": style,
         "rounds": rounds,
         "warnings": sum(i["severity"] == "warn" for i in issues),
+        "caption_checks": caption_notes(issues),
         "plan": [{"fx": s.get("component") or s.get("layout"), "start": s["start"], "end": s["end"]} for s in spec["scenes"]],
         "peak_mb": peak,
     }
+
+
+def caption_notes(issues: list[dict]) -> list[str]:
+    """What the caption QA gate reported (for the job's metrics and the admin view)."""
+    return [f"{i['severity']}: {i['message']}"[:200] for i in issues if i["scene"] == "captions" or "caption" in i["message"].lower()][:8]
+
+
+def captions_only(cur: str, words: list[dict], work: str, captions_style: str, out: str, log, run_tracked, aspect: str = "source",
+                  keywords: list | None = None, edit_limit: float | None = None) -> dict:
+    """Captions with no other graphics, from the same caption engine as the full edit (no Claude call), so a
+    captions-only video's captions look exactly like every other video's."""
+    words_path = os.path.join(work, "mg.words.json")
+    write_words(words, words_path)
+    py = sys.executable
+    if aspect == "9:16":   # the reframe follows the face
+        run_tracked([py, os.path.join(MG_SCRIPTS, "analyze.py"), cur, "--words", words_path, "--out", os.path.join(work, "mg.analysis.json")], log, cwd=MG_SCRIPTS)
+    spec = {"style": "executive_minimalist", "captions": caption_spec("executive_minimalist", captions_style, keywords), "scenes": [],
+            "approved_figures": [], "input": cur, "output": out, "words": words_path, "face_track": os.path.splitext(cur)[0] + ".faces.json"}
+    if aspect == "9:16":
+        spec["format"] = {"aspect": "9:16"}
+    spec_path = os.path.join(work, "mg.captions.json")
+    json.dump(spec, open(spec_path, "w"), indent=1)
+    issues = check(spec_path)
+    if any(i["severity"] == "error" for i in issues):
+        raise EngineError("; ".join(f"{i['scene']}: {i['message']}" for i in issues if i["severity"] == "error")[:300])
+    peak = run_tracked([py, os.path.join(MG_SCRIPTS, "mograph.py"), "render", spec_path, "--out", out], log, cwd=MG_SCRIPTS, limit=edit_limit)
+    return {"engine": "motion-graphics", "look": "captions", "caption_checks": caption_notes(issues), "peak_mb": peak}

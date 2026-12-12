@@ -50,8 +50,11 @@ class Element:
         self.draw(img, t)
         h = self.halo_at(t)
         if h: img = add_halo(img, h[0], self.u, h[1])
+        sh = self.shadow_at(t)
+        if sh: img = add_shadow(img, self.u, sh)
         return img.reduce(SS) if SS > 1 else img
     def halo_at(self, t): return self.halo
+    def shadow_at(self, t): return None
     def draw(self, img, t): raise NotImplementedError
     def box(self): return (self.x, self.y, self.x + self.w, self.y + self.h)
 
@@ -991,41 +994,90 @@ class Disclosure(Element):
 
 class Captions(Element):
     """Word-synced captions on the output timeline (words already mapped through cuts).
-    config: style('highlight'|'box'|'reveal'|'plain'), max_words, uppercase, size, position (centre y fraction), hide[]."""
+    One caption identity across every look ("Advisor Standard", Renom): Inter Display, sentence case, white
+    with a soft shadow (no hard outline), the spoken word turns the accent colour, phrases fade up gently.
+    Styles: highlight (default) | plain (no active word) | box (opt-in social: accent box on the spoken word)
+    | strip (editorial bar per line) | stack (1-3 words beside the speaker card on a grid board).
+    Phrasing comes from mg_text: phrases end at punctuation and pauses, never on "the"/"your"/"and", never split
+    "$1.5 million", and hold long enough to read.
+    config: style, size, position (centre y fraction), max_words, max_width, font, color, active_color,
+    keywords [..] (always accent), uppercase (explicit only), stroke (explicit only), hide/_hide, _only."""
     kind = "captions"
+    BASE_FONT = "InterDisplay-Bold.otf"
     def __init__(self, ctx, words, cfg):
-        self.words = [dict(w) for w in words]
-        st = self.words[0]["start"]; en = self.words[-1]["end"] + 0.4
+        from mg_text import normalize_words, chunk, two_lines, bare
+        self._two_lines, self._bare = two_lines, bare
+        c = ctx
+        self.words = normalize_words(words) or [dict(w, text=str(w["word"]).strip(), _p="") for w in words]
+        st = self.words[0]["start"]; en = self.words[-1]["end"] + 0.7
         super().__init__(ctx, st, en - st, 0, 0)
-        self.cfg = cfg; c = ctx; T = self.T
-        self.style = cfg.get("style", T["caption_style"])
-        strip = self.style == "strip"; stack = self.style == "stack"
-        size = cfg.get("size", T["caption_size"] or ((48 if c.vertical else 40) if strip else (70 if c.vertical else 52)))
-        fname = cfg.get("font") or (T.get("caption_font") if (strip or stack) and T.get("caption_font") else "font_display")
-        self.f = font(T.get(fname, fname), size * c.u * SS)
-        self.stroke = 0 if (strip or stack) else int(cfg.get("stroke", 6 if c.vertical else 5) * self.u)
-        self.maxw = c.W * cfg.get("max_width", (0.9 if stack else 0.84) if c.vertical else 0.78) * SS
-        mw = cfg.get("max_words", 3 if stack else ((5 if c.vertical else 7) if strip else (4 if c.vertical else 7)))
-        up = cfg.get("uppercase", T["caption_upper"] if T["caption_upper"] is not None else c.vertical)
-        for w in self.words: w["text"] = w["word"].strip().upper() if up else w["word"].strip()
-        self.phrases, cur = [], []
-        for i, w in enumerate(self.words):
-            cur.append(w); nxt = self.words[i + 1] if i + 1 < len(self.words) else None
-            brk = (len(cur) >= mw or re.search(r"[.!?]$", w["text"]) or (re.search(r"[,;:]$", w["text"]) and len(cur) >= 2)
-                   or (nxt and nxt["start"] - w["end"] > 0.45) or nxt is None)
-            if not brk and tw(self.f, " ".join(x["text"] for x in cur + [nxt])) > self.maxw * 2: brk = True
-            if brk: self.phrases.append(cur); cur = []
-        extra = self.stroke * 1.5 + (28 * self.u if self.style == "box" else 0)
-        self.space = tw(self.f, " ") + extra
+        self.cfg = cfg; T = self.T
+        style = cfg.get("style", T["caption_style"])
+        if style == "reveal": style = "highlight"   # retired: too small, off-centre while building
+        if style == "stack" and getattr(c, "canvas", None) is None and not cfg.get("_force_stack"): style = "highlight"
+        self.style = style
+        strip = style == "strip"; stack = style == "stack"
+        v = c.vertical
+        if strip: dsize, dfont = (64 if v else 46), (T.get("caption_font") or "PlayfairDisplay-Medium.ttf")
+        elif stack: dsize, dfont = (T["caption_size"] or 84), (T.get("caption_font") or "Montserrat-Black.ttf")
+        else: dsize, dfont = (64 if v else 48), self.BASE_FONT
+        self._fname = cfg.get("font") or dfont
+        self._size = float(cfg.get("size") or dsize) * c.u * SS
+        self.f = font(self._fname, self._size)
+        self.stroke = int(cfg["stroke"] * self.u) if cfg.get("stroke") else 0
+        self.maxw = c.W * float(cfg.get("max_width") or ((0.74 if stack else 0.74 if strip else 0.72) if v else (0.62 if stack else 0.70))) * SS
+        mw = int(cfg.get("max_words") or (3 if stack else (5 if v else 7)))
+        target = 2 if stack else (4 if v else 5)
+        self.lines_max = 1 if (stack or strip) else 2
+        if cfg.get("uppercase") is True:
+            for w in self.words: w["text"] = w["text"].upper()
+        self.keywords = {bare(k) for k in (cfg.get("keywords") or []) if bare(k)}
+        self.space = tw(self.f, " ") + (6 * self.u if style == "box" else 0)
+        sp = self.space
+        def fits(ph):
+            ws = [tw(self.f, w["text"]) for w in ph]; tot = sum(ws) + sp * (len(ws) - 1)
+            if tot <= self.maxw: return True
+            if self.lines_max < 2: return False
+            k = two_lines([w["text"] for w in ph], ws, sp, self.maxw)
+            return max(sum(ws[:k]) + sp * (k - 1), sum(ws[k:]) + sp * (len(ws) - k - 1)) <= self.maxw
+        self.phrases = chunk(self.words, fits, max_words=mw, target=target, min_dur=0.5 if stack else 0.8, lone=0.3 if stack else 2.5)
         for i, ph in enumerate(self.phrases):
-            nxt = self.phrases[i + 1][0]["start"] if i + 1 < len(self.phrases) else ph[-1]["end"] + 0.3
-            ph[0]["_end"] = min(nxt, ph[-1]["end"] + 0.6); self._layout(ph)
-        self.L = lh(self.f) * (1.32 if strip else (1.0 if stack else 1.05)); nl = max(ph[0]["_nl"] for ph in self.phrases)
+            nxt = self.phrases[i + 1][0]["start"] if i + 1 < len(self.phrases) else None
+            end = ph[-1]["end"] + 0.6 if nxt is None else min(nxt, ph[-1]["end"] + 0.6)
+            if nxt is not None: end = max(end, min(nxt, ph[0]["start"] + 0.8))   # long enough to read
+            ph[0]["_end"] = end
+            ph[0]["_fade"] = nxt is None or nxt - ph[-1]["end"] >= 0.3     # a pause follows: fade, else hard replace
+            self._layout(ph)
+        self.mult = 1.32 if strip else (1.0 if stack else 1.0)
+        self.L = lh(self.f) * self.mult
+        nl = max(ph[0]["_nl"] for ph in self.phrases)
         self.w = c.W; self.h = int((self.L * nl + 60 * self.u) / SS) + 2
-        cy = cfg.get("position", (0.70 if c.vertical else 0.84) if strip else (0.66 if c.vertical else 0.85))
+        cy = cfg.get("position", (0.70 if v else 0.84) if strip else (0.70 if v else 0.86))
         self.x = 0; self.y = int(clamp(cy * c.H - self.h / 2, 0, c.H - self.h))
         self.hide = [tuple(x) for x in cfg.get("_hide", [])]
         self.only = [tuple(x) for x in cfg.get("_only", [])]
+    def _font(self, k):
+        k = round(k, 2)
+        if k >= 0.995: return self.f
+        cache = self.__dict__.setdefault("_fcache", {})
+        if k not in cache: cache[k] = font(self._fname, self._size * k)
+        return cache[k]
+    def _layout(self, ph):
+        """Lines for a phrase: one line when it fits, else two balanced lines; a word too long for the
+        box shrinks the phrase's type instead of running off the edge."""
+        k = 1.0
+        for _ in range(4):
+            f = self._font(k); sp = tw(f, " ") + (6 * self.u if self.style == "box" else 0)
+            ws = [tw(f, w["text"]) for w in ph]
+            br = self._two_lines([w["text"] for w in ph], ws, sp, self.maxw) if self.lines_max > 1 else 0
+            lines = [list(range(len(ph)))] if br == 0 else [list(range(br)), list(range(br, len(ph)))]
+            lw = [sum(ws[i] for i in ln) + sp * (len(ln) - 1) for ln in lines]
+            if max(lw) <= self.maxw or k <= 0.6: break
+            k = max(0.6, k * self.maxw / max(lw) * 0.99)
+        for li, ln in enumerate(lines):
+            x = -lw[li] / 2
+            for i in ln: ph[i]["_l"], ph[i]["_x"], ph[i]["_w"] = li, x, ws[i]; x += ws[i] + sp
+        ph[0]["_nl"] = len(lines); ph[0]["_k"] = k
     def mode_at(self, T_):
         c = self.c
         if getattr(c, "canvas", None): return c.canvas_mode_at(T_)
@@ -1033,37 +1085,37 @@ class Captions(Element):
     def hidden(self, T_):
         if self.only and not any(a <= T_ < b for a, b in self.only): return True
         return any(a <= T_ < b for a, b in self.hide)
-    def _layout(self, ph):
-        lines, cur, cw = [], [], 0
-        for w in ph:
-            ww = tw(self.f, w["text"])
-            if cur and cw + self.space + ww > self.maxw: lines.append((cur, cw)); cur, cw = [], 0
-            cur.append(w); cw = cw + (self.space if len(cur) > 1 else 0) + ww
-        if cur: lines.append((cur, cw))
-        for li, (ws, lw_) in enumerate(lines):
-            x = -lw_ / 2
-            for w in ws: w["_l"], w["_x"], w["_w"] = li, x, tw(self.f, w["text"]); x += w["_w"] + self.space
-        ph[0]["_nl"] = len(lines)
+    def _idx_at(self, T_):
+        return next((i for i, p in enumerate(self.phrases) if p[0]["start"] - 0.05 <= T_ < p[0]["_end"]), None)
     def frame_key(self, t):
         T_ = self.start + t
         if self.hidden(T_): return "hidden"
-        ph = next((i for i, p in enumerate(self.phrases) if p[0]["start"] - 0.05 <= T_ < p[0]["_end"]), None)
-        if ph is None: return "empty"
-        p = self.phrases[ph]
-        if self.style == "strip" and not self.cfg.get("highlight"): return ("strip", ph)
-        if self.style == "stack":
-            return None if T_ - p[0]["start"] < 0.12 else ("stack", ph, self.mode_at(T_))
-        if T_ - p[0]["start"] < 0.1: return None
+        i = self._idx_at(T_)
+        if i is None: return "empty"
+        p = self.phrases[i]; age = T_ - p[0]["start"]
+        if p[0]["_fade"] and p[0]["_end"] - T_ < 0.11: return None          # fading out
+        if self.style == "stack": return None if age < 0.1 else ("stack", i, self.mode_at(T_))
+        if age < 0.17: return None                                          # fading up
+        if self.style == "strip" and not self.cfg.get("highlight"): return ("strip", i)
+        if self.style == "plain": return ("plain", i)
         act = max([j for j, w in enumerate(p) if w["start"] <= T_] + [-1])
-        if act >= 0 and T_ - p[act]["start"] < 0.13: return None
-        return (ph, act)
-
+        if act >= 0 and T_ - p[act]["start"] < (0.09 if self.style == "box" else 0.07): return None
+        return (i, act)
     def phrase_at(self, T_):
         if self.hidden(T_): return None
-        return next((p for p in self.phrases if p[0]["start"] - 0.05 <= T_ < p[0]["_end"]), None)
+        i = self._idx_at(T_)
+        return None if i is None else self.phrases[i]
     def halo_at(self, t):
         ph = self.phrase_at(self.start + t)
         return ph[0].get("_halo", self.halo) if ph else None
+    def shadow_at(self, t):
+        """The soft shadow stack sits under light text on the picture (never under dark ink, a strip bar or a board glow)."""
+        if self.style in ("strip", "stack") or self.cfg.get("shadow") is False: return None
+        ph = self.phrase_at(self.start + t)
+        if not ph or ph[0].get("_halo"): return None
+        col = self.cfg.get("color") or ph[0].get("_T", self.T).get("text", "#FFFFFF")
+        col = ph[0].get("_T", self.T).get(col, col)
+        return 1.0 if rel_lum(col) > 0.45 else None
     def draw(self, img, t):
         # the legibility pass can give a phrase its own colours / stroke (the background behind captions changes)
         ph = self.phrase_at(self.start + t)
@@ -1072,48 +1124,56 @@ class Captions(Element):
         self.T = ph[0].get("_T", T0); self.stroke = ph[0].get("_stroke", s0)
         try: self._draw(img, t, ph)
         finally: self.T, self.stroke = T0, s0
+    def _alpha(self, ph, T_, dur=0.16):
+        a = ease_out_quart(clamp((T_ - ph[0]["start"] + 0.05) / dur))
+        if ph[0]["_fade"]: a *= clamp((ph[0]["_end"] - T_) / 0.1)
+        return a
     def _draw(self, img, t, ph):
         T_ = self.start + t
         u = self.u; W, H = img.size; st = self.style
+        f = self._font(ph[0]["_k"]); L = lh(f) * self.mult
+        ink = f.getbbox("Hg")   # (_, top, _, bottom) of the ink from the pen origin: boxes and bars fit real letters
         if st == "stack":  # GS captions: 1-3 words, phrase pops in (88% -> 100%), ink on light boards, white on dark, soft bloom
-            mode = self.mode_at(T_); pt = clamp((T_ - ph[0]["start"] + 0.05) / 0.1); sc = lerp(0.88, 1.0, ease_out_cubic(pt))
+            mode = self.mode_at(T_); pt = clamp((T_ - ph[0]["start"] + 0.05) / 0.09); sc = lerp(0.88, 1.0, ease_out_cubic(pt))
+            if ph[0]["_fade"]: pt *= clamp((ph[0]["_end"] - T_) / 0.1)
             fg = rgba(self.cfg.get("color") or ("#FFFFFF" if mode == "dark" else self.T.get("canvas_ink", "#0B0B0B")))
-            y0 = (H - self.L * ph[0]["_nl"]) / 2; lines = {}
+            glow = (0, 0, 0, 255) if mode == "dark" else (255, 255, 255, 255)
+            y0 = (H - L * ph[0]["_nl"]) / 2; lines = {}
             for w in ph: lines.setdefault(w["_l"], []).append(w)
             for li, ws in lines.items():
                 s_ = " ".join(w["text"] for w in ws)
-                glow_text(img, (W / 2, y0 + li * self.L), s_, self.f, fg, glow=(255, 255, 255, 255), glow_px=(14 if mode == "dark" else 10) * u,
-                          glow_a=0.55 if mode == "dark" else 0.95, alpha=pt, align="center", scale=sc)
+                glow_text(img, (W / 2, y0 + li * L), s_, f, fg, glow=glow, glow_px=(16 if mode == "dark" else 12) * u,
+                          glow_a=0.55 if mode == "dark" else 0.9, alpha=pt, align="center", scale=sc)
             return
-        if st == "strip":  # editorial strip: forest bar per line, ivory serif, simple phrase replacement
-            y0 = (H - self.L * ph[0]["_nl"]) / 2; bg = rgba(self.T.get("caption_bg") or self.T["bg"]); fg = rgba(self.T["text"])
+        a = self._alpha(ph, T_); rise = (1 - ease_out_quart(clamp((T_ - ph[0]["start"] + 0.05) / 0.16))) * 10 * u
+        y0 = (H - L * ph[0]["_nl"]) / 2 + rise
+        if st == "strip":  # editorial strip: a bar per line (92%), serif type, simple phrase replacement
+            bg = rgba(self.T.get("caption_bg") or self.T["bg"]); bg = bg[:3] + (int(bg[3] * 0.92),); fg = rgba(self.T["text"])
             lines = {}
             for w in ph: lines.setdefault(w["_l"], []).append(w)
+            hl = self.cfg.get("highlight", False)
             for li, ws in lines.items():
-                x0 = W / 2 + ws[0]["_x"]; x1 = W / 2 + ws[-1]["_x"] + ws[-1]["_w"]; y = y0 + li * self.L
-                padx, pady = 22 * u, (self.L - asc(self.f)) / 2
-                rect(img, (x0 - padx, y - pady * 0.85, x1 + padx, y + asc(self.f) + pady * 1.15), bg, 4 * u)
-                hl = self.cfg.get("highlight", False)
+                x0 = W / 2 + ws[0]["_x"]; x1 = W / 2 + ws[-1]["_x"] + ws[-1]["_w"]; y = y0 + li * L
+                rect(img, (x0 - 24 * u, y + ink[1] - 12 * u, x1 + 24 * u, y + ink[3] + 12 * u), bg, 6 * u, a)
                 for w in ws:
                     col = rgba(self.T["accent"]) if (hl and w["start"] <= T_ < w["end"] + 0.05) else fg
-                    text(img, (W / 2 + w["_x"], y), w["text"], self.f, col)
+                    text(img, (W / 2 + w["_x"], y), w["text"], f, col, a)
             return
-        pt = clamp((T_ - ph[0]["start"] + 0.05) / 0.12); psc = lerp(0.94, 1.0, ease_out_cubic(pt))
-        y0 = (H - self.L * ph[0]["_nl"]) / 2
         act = None
         for w in ph:
             if w["start"] <= T_: act = w
-        base = rgba(self.T.get(self.cfg.get("color", "text"), self.cfg.get("color", "text"))); ac = rgba(self.T.get(self.cfg.get("active_color", "accent"), self.cfg.get("active_color", "accent")))
+        base = rgba(self.T.get(self.cfg.get("color", "text"), self.cfg.get("color", "text")))
+        ac = rgba(self.T.get(self.cfg.get("active_color", "accent"), self.cfg.get("active_color", "accent")))
+        if st == "box":
+            on_box = (11, 11, 13, 255) if rel_lum(ac) > 0.35 else (255, 255, 255, 255)
         for w in ph:
-            spoken = w["start"] <= T_
-            if st == "reveal" and not spoken: continue
-            x = W / 2 + w["_x"] * psc; y = y0 + w["_l"] * self.L; is_a = w is act
-            wp = clamp((T_ - w["start"]) / 0.12) if is_a else 1
-            sc = psc * (lerp(1.08, 1.0, ease_out_cubic(wp)) if is_a and st in ("highlight", "box") else 1.0)
-            col = base
+            x = W / 2 + w["_x"]; y = y0 + w["_l"] * L; is_a = w is act
+            wp = ease_out_cubic(clamp((T_ - w["start"]) / (0.08 if st == "box" else 0.06))) if is_a else 0.0
+            kw = self._bare(w["text"]) in self.keywords
+            col = ac if kw and st != "box" else base
+            if st == "highlight" and is_a: col = mix(col, ac, wp) if isinstance(col, tuple) else ac
             if st == "box" and is_a:
-                bx, by = 14 * u, 6 * u; cx = x + w["_w"] * psc / 2; ww = w["_w"] * sc
-                rect(img, (cx - ww / 2 - bx, y - by, cx + ww / 2 + bx, y + asc(self.f) * sc + by * 2), ac, 12 * u, pt)
-                col = rgba(self.T["bg"])
-            elif st == "highlight" and is_a: col = ac
-            text(img, (x, y), w["text"], self.f, col, pt, stroke=0 if (st == "box" and is_a) else self.stroke, stroke_fill=(0, 0, 0, 255), scale=sc)
+                rect(img, (x - 12 * u, y + ink[1] - 8 * u, x + w["_w"] + 12 * u, y + ink[3] + 8 * u), ac, 10 * u, a * wp)
+                col = mix(base, on_box, wp)
+            text(img, (x, y), w["text"], f, col, a, stroke=self.stroke, stroke_fill=(0, 0, 0, 255))
+

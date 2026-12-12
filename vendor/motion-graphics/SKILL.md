@@ -119,7 +119,7 @@ Don't repeat every caption as a graphic. A clean shot of the speaker can be the 
   or for creator-style social reels where art direction is the point. Follow `references/style-contextual-editorial.md`.
   Its primitives (editorial_word, interruption, ledger, chapter …) also work in the other styles, where they inherit
   that style's tokens.
-- *Sage Proof*: `sage_proof` (near-black green, sage bloom keywords, no running captions, counters, paper boards, proof frames,
+- *Sage Proof*: `sage_proof` (near-black green, sage bloom keywords, house running captions, counters, paper boards, proof frames,
   blur-through and negative-flash cuts). Use it for proof-of-results and story reels when the creator asks for that look or
   supplies the reference. Follow `references/style-social-reels.md` Part 1.
 - *Grid Stack*: `grid_stack` with a `canvas` (speaker in a rounded card on a white/black grid, 1–3 word Montserrat Black captions

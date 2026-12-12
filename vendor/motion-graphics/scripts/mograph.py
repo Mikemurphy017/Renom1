@@ -37,7 +37,7 @@ class Ctx:
         self.fps = float(fmt.get("fps") or info["fps"]); self.duration = tm.duration
         self.u = min(self.W, self.H) / 1080.0; self.vertical = self.H > self.W * 1.2
         self.tk = tokens_for(spec.get("style"), spec.get("brand")); self.base_dir = spec["_base_dir"]
-        self.safe = {"l": .06, "r": .08, "t": .09, "b": .20} if self.vertical else {"l": .05, "r": .05, "t": .06, "b": .07}
+        self.safe = {"l": .06, "r": .13, "t": .09, "b": .20} if self.vertical else {"l": .05, "r": .05, "t": .06, "b": .07}
         self.caption_band = None; self.occupied = []; self.segments = []; self.issues = []; self.scenes = []
         cv = spec.get("canvas"); cv = {} if cv is True else cv
         self.canvas = dict(cv) if isinstance(cv, dict) else None   # grid_stack board (references/style-social-reels.md)
@@ -89,7 +89,9 @@ class Ctx:
         return map_box(seg, fb, self.info) if (fb and seg) else None
     def split_area(self, scene, part="graphic"):
         """Half-frame rect (x, y, w, h) for the graphic (default) or the speaker in a split_screen scene."""
-        side = scene.get("speaker_side", "bottom" if self.vertical else "left")
+        # the rect returned is the half OPPOSITE `side`: the graphic sits opposite the speaker (speaker_side)
+        side = scene.get("speaker_side") or ("bottom" if self.vertical else "left")
+        if side not in ("left", "right", "top", "bottom"): side = "bottom" if self.vertical else "left"
         if part == "speaker": side = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}[side]
         if side in ("left", "right"):
             hw = self.W // 2; return ((hw if side == "left" else 0), 0, hw, self.H)
@@ -318,9 +320,17 @@ def build(spec, draft=False):
             raise SystemExit(f"{s['scene_id']}: unknown component '{comp}'. Known: lower_third, callout, {', '.join(COMPONENTS)}")
         el.idx = s["scene_id"]
         el.behind = bool(s.get("behind_subject"))
+        if getattr(el, "layout", "overlay") == "overlay" and not el.behind:   # an explicit position never pushes a graphic off screen
+            sL, sT, sR, sB = ctx.safe_box()
+            if el.w <= sR - sL and not (sL <= el.x and el.x + el.w <= sR):
+                el.x = clamp(el.x, sL, sR - el.w)
+            elif el.w > sR - sL:   # wider than the safe area: centre it on the safe area, never off the frame
+                el.x = clamp((sL + sR) / 2 - el.w / 2, 0, max(0, ctx.W - el.w))
+            if el.h <= sB - sT and not (sT <= el.y and el.y + el.h <= sB):
+                el.y = clamp(el.y, sT, sB - el.h)
         if el.kind in ("lower_third", "scene") and getattr(el, "layout", "overlay") == "overlay" and ctx.caption_band and not el.behind:
             if el.y + el.h > ctx.caption_band[1] and el.y < ctx.caption_band[3] and not s.get("allow_caption_overlap"):
-                el.y = max(0, ctx.caption_band[1] - el.h - 14 * ctx.u)
+                el.y = max(0, ctx.caption_band[1] - el.h - 20 * ctx.u)   # clear of the 18u caption pad
         if getattr(el, "layout", "overlay") == "overlay" or el.kind in ("lower_third", "callout"):
             ctx.occupied.append((el.start, el.start + el.dur, el.box()))
         els.append(el)
@@ -340,48 +350,66 @@ def build(spec, draft=False):
 
 def keep_captions_clear(ctx, els):
     """Captions never sit on a graphic (Renom). Overlay graphics are placed around the captions where
-    they can be, but a graphic given an explicit position, or any graphic on a grid_stack board (whose
-    captions follow the speaker card), can land on them. For every stretch where a graphic would cover
-    a caption track, the captions move to the nearest clear spot for that stretch (above the card,
-    below or above the graphic, never over the face) or, if there is none, stay hidden until it leaves."""
-    pad = 18 * ctx.u; L, T, R, B = ctx.safe_box()
-    gfx = [e for e in els if e.kind in ("lower_third", "callout") or
-           (e.kind == "scene" and e.layout == "overlay" and not getattr(e, "behind", False))]
+    they can be, but a graphic given an explicit position, a disclosure or logo, or any graphic on a
+    grid_stack board (whose captions follow the speaker card) can land on them. For every stretch where
+    something would cover a caption track, the captions move to the nearest clear spot for that stretch.
+    Moves are calm: a stretch is widened to whole phrases (a caption never jumps mid-sentence), stretches
+    close together are merged, and a moved caption holds its spot at least MOVE_HOLD seconds. The new
+    spot avoids every graphic, the speaker card and the face. Only when no spot exists do the captions
+    hide, and that is reported as a warning."""
+    MOVE_HOLD, MERGE_GAP = 2.0, 2.5
+    pad = 18 * ctx.u; L, T, R, B = ctx.safe_box(); canvas = ctx.canvas is not None
+    def is_gfx(e):
+        if e.kind in ("lower_third", "callout", "disclosure", "logo"): return True
+        if e.kind != "scene" or getattr(e, "behind", False): return False
+        if e.layout == "overlay": return True
+        return canvas and e.layout in ("full_screen", "split_screen")   # on a board the captions would sit on the card
+    gfx = [e for e in els if is_gfx(e)]
     for cap in [e for e in els if e.kind == "captions"]:
         tw_ = cap.maxw / SS; x0 = (ctx.W - tw_) / 2
-        def cap_box(y): return (x0, y, x0 + tw_, y + cap.h)
+        def cap_box(y, h=cap.h): return (x0, y, x0 + tw_, y + h)
         def shown(a, b):   # parts of [a, b) where this track would show
             parts = [(a, b)] if not cap.only else [(max(a, p), min(b, q)) for p, q in cap.only if min(b, q) > max(a, p)]
             return [(p, q) for p, q in parts if not any(h0 <= p and q <= h1 for h0, h1 in cap.hide)]
+        def snap(t, end):
+            """Widen a time to the bounds of the phrase showing then."""
+            for p in cap.phrases:
+                s0, s1 = p[0]["start"] - 0.05, p[0]["_end"]
+                if s0 <= t < s1 or (end and s0 < t <= s1): return s1 if end else s0
+            return t
+        lo, hi = cap.start, cap.start + cap.dur
         hits = []
         for g in gfx:
             if inter(cap_box(cap.y), expand(g.box(), pad)) <= 0: continue
-            hits += shown(max(cap.start, g.start - 0.15), min(cap.start + cap.dur, g.start + g.dur + 0.15))
-        hits.sort(); wins = []
-        for a, b in hits:
-            if wins and a <= wins[-1][1]: wins[-1][1] = max(wins[-1][1], b)
+            hits += shown(max(lo, g.start - 0.15), min(hi, g.start + g.dur + 0.15))
+        wins = []
+        for a, b in sorted((snap(a, False), snap(b, True)) for a, b in hits):
+            if b - a < MOVE_HOLD: b = snap(min(hi, a + MOVE_HOLD), True)
+            if wins and a <= wins[-1][1] + MERGE_GAP: wins[-1][1] = max(wins[-1][1], b)
             else: wins.append([a, b])
         for k, (a, b) in enumerate(wins):
-            active = [g.box() for g in gfx if min(b, g.start + g.dur) > max(a, g.start)]
+            obst = [expand(g.box(), pad) for g in gfx if min(b, g.start + g.dur) > max(a, g.start)]
+            for sg in ctx.segments:   # the speaker card / split half: captions never cover the speaker's window
+                if sg["kind"] in ("card", "split") and min(b, sg["b"]) > max(a, sg["a"]):
+                    dx, dy, dw, dh = sg["dest"]; obst.append(expand((dx, dy, dx + dw, dy + dh), 12 * ctx.u))
             face = ctx.face_box_out(a, b)
+            if face: obst.append(expand(face, 0.04 * ctx.W))
             cands = []
-            if ctx.canvas is not None:
-                dy = ctx.seg_at((a + b) / 2)["dest"][1]
-                cands.append(dy - 40 * ctx.u - cap.h)                     # above the speaker card
-            for gb in active:
-                cands += [gb[3] + pad, gb[1] - pad - cap.h]               # just below / above the graphic
-            new_y = None
-            for y in cands:
-                bx = cap_box(y)
-                if y < T or y + cap.h > B: continue
-                if any(inter(bx, expand(gb, pad)) > 0 for gb in active): continue
-                if face and inter(bx, expand(face, 0.04 * ctx.W)) > 0: continue
-                new_y = y; break
+            if canvas:
+                sg = ctx.seg_at((a + b) / 2)
+                if sg and sg["kind"] == "card": cands.append(sg["dest"][1] - 40 * ctx.u - cap.h)    # above the speaker card
+            for ob in obst: cands += [ob[3], ob[1] - cap.h]                                          # just below / above
+            step = 0.02 * ctx.H; y = T
+            while y + cap.h <= B: cands.append(y); y += step
+            cands.sort(key=lambda y: abs(y - cap.y))                                                 # nearest first
+            new_y = next((y for y in cands if T <= y and y + cap.h <= B and abs(y - cap.y) > 1
+                          and not any(inter(cap_box(y), ob) > 0 for ob in obst)), None)
             cap.hide.append((a, b))
             if new_y is None:
-                ctx.issue("info", f"captions hidden {a:.1f}-{b:.1f}s: a graphic covers their place and there is no clear spot"); continue
+                ctx.issue("warn", f"captions hidden {a:.1f}-{b:.1f}s: a graphic covers their place and there is no clear spot"); continue
             c2 = dict(cap.cfg); c2["position"] = (new_y + cap.h / 2) / ctx.H
             c2["_only"] = [(a, b)]; c2["_hide"] = [h for h in cap.hide if h != (a, b)]
+            if cap.style == "stack": c2["_force_stack"] = True
             moved = Captions(ctx, ctx.words_out, c2); moved.idx = f"{cap.idx}_moved{k + 1}"
             moved.only = [(a, b)] if not cap.only else [(max(a, p), min(b, q)) for p, q in cap.only if min(b, q) > max(a, p)]
             els.append(moved)
@@ -662,9 +690,61 @@ def check_accuracy(ctx, scenes):
         s["_accuracy_auto"] = notes
 
 # ============================================================================ checks
+def check_captions(ctx, els):
+    """Caption QA gate (Renom): every spoken word gets a caption, captions never sit on a graphic, the
+    face or the platform UI, and phrases are readable (not flashed, not too fast)."""
+    caps = [e for e in els if e.kind == "captions"]
+    if not ctx.words_out: return
+    if not caps:
+        if ctx.spec.get("captions", True) is not False: ctx.issue("warn", "the video has speech but no captions", "captions")
+        return
+    L, T, R, B = ctx.safe_box()
+    def visible(t):
+        for c in caps:
+            ph = c.phrase_at(t)
+            if ph: return c, ph
+        return None, None
+    def ph_box(c, ph):
+        k = ph[0].get("_k", 1.0); lines = {}
+        for w in ph: lines.setdefault(w["_l"], []).append(w)
+        wmax = max((ws[-1]["_x"] + ws[-1]["_w"] - ws[0]["_x"]) for ws in lines.values()) / SS
+        hh = c.L / SS * ph[0]["_nl"] * (k if k < 1 else 1); cy = c.y + c.h / 2
+        return (ctx.W / 2 - wmax / 2, cy - hh / 2, ctx.W / 2 + wmax / 2, cy + hh / 2)
+    missed = [w for w in ctx.words_out if visible((w["start"] + w["end"]) / 2)[0] is None]
+    if len(missed) > 0.05 * len(ctx.words_out):
+        spans = []
+        for w in missed:
+            if spans and w["start"] - spans[-1][1] < 1.0: spans[-1][1] = w["end"]
+            else: spans.append([w["start"], w["end"]])
+        ctx.issue("warn", f"{len(missed)} of {len(ctx.words_out)} spoken words have no caption ("
+                  + ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in spans[:4]) + ")", "captions")
+    gfx = [e for e in els if e.kind in ("lower_third", "callout", "disclosure") or
+           (e.kind == "scene" and getattr(e, "layout", "") == "overlay" and not getattr(e, "behind", False))]
+    hits, unsafe, flash, fast = {}, set(), 0, 0
+    for c in caps:
+        for ph in c.phrases:
+            t = (ph[0]["start"] + ph[0]["_end"]) / 2
+            if c.phrase_at(t) is not ph: continue
+            bx = ph_box(c, ph)
+            for g in gfx:
+                if g.start <= t < g.start + g.dur and inter(bx, g.box()) > 0: hits.setdefault(g.idx, []).append(t)
+            if bx[1] < T - 2 or bx[3] > B + 2 or bx[0] < L - 2 or bx[2] > R + 2: unsafe.add(round(t, 1))
+            shown = ph[0]["_end"] - ph[0]["start"]
+            if shown < (0.3 if c.style == "stack" else 0.5): flash += 1   # board captions are 1-3 word beats by design
+            chars = sum(len(w["text"]) for w in ph) + len(ph) - 1
+            if chars / max(0.3, shown) > 25: fast += 1
+    for gid, ts in hits.items():
+        ctx.issue("warn", f"captions sit on this graphic at {', '.join(f'{t:.1f}s' for t in ts[:3])}", gid)
+    if unsafe:
+        ctx.issue("warn", f"captions leave the safe zone (platform buttons / edges) at {', '.join(f'{t}s' for t in sorted(unsafe)[:4])}", "captions")
+    n = sum(len(c.phrases) for c in caps[:1])
+    if flash: ctx.issue("info", f"{flash} of {n} caption phrases flash by (under 0.5s, 0.3s on boards)", "captions")
+    if fast: ctx.issue("info", f"{fast} of {n} caption phrases read faster than 25 characters/s", "captions")
+
 def run_checks(ctx, els):
     scenes = ctx.scenes
     check_accuracy(ctx, scenes)
+    check_captions(ctx, els)
     L, T, R, B = ctx.safe_box()
     for e in els:
         sid = e.idx

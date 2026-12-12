@@ -43,7 +43,7 @@ recreation values, not the original project settings.
 ## 1. Identity
 
 A calm, premium "receipts" edit. The speaker stays the anchor; every few seconds a designed caption, a number or a piece of proof
-takes over. There are no running captions: the words that matter are set as type, and everything else is heard.
+takes over. Running captions stay on in the house caption style (Renom) with the sage accent; the words that matter are also set as type.
 
 | Colour | HEX | Use |
 |---|---|---|

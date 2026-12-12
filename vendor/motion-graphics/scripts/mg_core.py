@@ -62,13 +62,13 @@ STYLES = {
                              "transition_time": 0.0, "caption_style": "strip", "caption_upper": False,
                              "caption_font": "PlayfairDisplay-Medium.ttf", "zoom_scale": 1.15, "headline_size": 92, "shadow": 0.18},
     # Sage Proof (references/style-social-reels.md, reel A): near-black green, sage glow keywords, money counters,
-    # polaroid boards on crumpled paper, growth charts, glass proof frames; designed captions instead of running captions
+    # polaroid boards on crumpled paper, growth charts, glass proof frames; running captions in the house style, sage accent
     "sage_proof": {"bg": "#0E1310", "panel": "#0E1310", "panel_alpha": 240, "accent": "#B8D4AC", "text": "#F4F6F1",
                    "muted": "#9AA79A", "positive": "#B8D4AC", "neutral": "#6F7C70", "card": "#E9EEE4", "ink": "#111A17",
                    "ink_muted": "#4F5B52", "chip": "#B8D4AC", "paper": "#D9D2C5", "ink_accent": "#2E4A36", "font_display": "InterDisplay-Bold.otf",
                    "font_key": "font_display", "radius": 18, "intro": 0.28, "outro": 0.15, "stagger": 0.1, "reveal": "scale",
-                   "transition": "cut", "transition_time": 0.0, "caption_style": "reveal", "caption_upper": False,
-                   "caption_size": 44, "zoom_scale": 1.08, "headline_size": 110, "shadow": 0.3, "glow": 0.55},
+                   "transition": "cut", "transition_time": 0.0, "caption_style": "highlight", "caption_upper": False,
+                   "caption_size": None, "zoom_scale": 1.08, "headline_size": 110, "shadow": 0.3, "glow": 0.55},
     # Grid Stack (reel B): speaker in a rounded 16:9 card on a white or black grid board, 1-3 word Montserrat Black captions
     # beside the card, product screen recordings stacked below, hard cuts between light and dark boards
     "grid_stack": {"bg": "#FFFFFF", "panel": "#FFFFFF", "panel_alpha": 250, "accent": "#111111", "text": "#0B0B0B",
@@ -78,8 +78,8 @@ STYLES = {
                    "caption_style": "stack", "caption_upper": False, "caption_font": "Montserrat-Black.ttf", "caption_size": 84,
                    "zoom_scale": 1.1, "headline_size": 96, "shadow": 0.3, "overlay_surface": "light", "card_radius": 30},
     "high_retention_social": {"font_display": "InterDisplay-Black.otf", "accent": "#E3B341", "intro": 0.32, "outro": 0.25,
-                              "stagger": 0.07, "reveal": "pop", "transition": "cut", "caption_style": "box",
-                              "caption_upper": True, "zoom_scale": 1.18, "headline_size": 96},
+                              "stagger": 0.07, "reveal": "pop", "transition": "cut", "caption_style": "highlight",
+                              "caption_upper": False, "zoom_scale": 1.18, "headline_size": 96},
 }
 
 # ---------------------------------------------------------------- legibility (Renom)
@@ -110,6 +110,17 @@ def add_halo(img, color, u, strength=0.75):
     m = a.filter(ImageFilter.GaussianBlur(4 * u)).point(lambda v: min(255, v * 6))
     m = m.filter(ImageFilter.GaussianBlur(9 * u)).point(lambda v: int(v * strength))
     out = Image.new("RGBA", img.size, tuple(rgba(color)[:3]) + (0,)); out.putalpha(m)
+    out.alpha_composite(img); return out
+
+def add_shadow(img, u, strength=1.0):
+    """Soft shadow stack under everything drawn on img (RGBA): a close one (down 2u, blur 3u, 45%) for edge
+    definition and a wide one (blur 18u, 35%) for separation. Built from the alpha alone, so it stays neutral."""
+    a = img.getchannel("A")
+    near = Image.new("L", img.size, 0); near.paste(a, (0, int(round(2 * u))))
+    near = near.filter(ImageFilter.GaussianBlur(3 * u)).point(lambda v: int(v * 0.45 * strength))
+    wide = a.filter(ImageFilter.GaussianBlur(18 * u)).point(lambda v: int(min(255, v * 1.6) * 0.35 * strength))
+    from PIL import ImageChops
+    out = Image.new("RGBA", img.size, (0, 0, 0, 0)); out.putalpha(ImageChops.lighter(near, wide))
     out.alpha_composite(img); return out
 
 def surface_tokens(T, surface):
@@ -251,12 +262,14 @@ def text(base, xy, s, f, fill, alpha=1.0, stroke=0, stroke_fill=(0, 0, 0, 255), 
     comp(base, lay, (x + ox, y + oy), alpha)
 
 def glow_text(base, xy, s, f, fill, glow=None, glow_px=0, glow_a=0.6, alpha=1.0, align="left", scale=1.0):
-    """Text with a soft bloom (same colour, or `glow`) behind it."""
+    """Text with a soft bloom (same colour, or `glow`) behind it. The bloom is a solid colour layer with a
+    blurred alpha mask (blurring straight RGBA would pull the colour toward black: a white glow went grey)."""
     if not s or alpha <= 0.002: return
     if glow_px > 0 and glow_a > 0:
-        lay, ox, oy = text_layer(s, f, rgba(glow) if glow is not None else fill)
-        pad = int(glow_px * 3); big = Image.new("RGBA", (lay.width + pad * 2, lay.height + pad * 2), (0, 0, 0, 0))
-        big.alpha_composite(lay, (pad, pad)); big = big.filter(ImageFilter.GaussianBlur(glow_px))
+        lay, ox, oy = text_layer(s, f, (255, 255, 255, 255))
+        pad = int(glow_px * 3); m = Image.new("L", (lay.width + pad * 2, lay.height + pad * 2), 0)
+        m.paste(lay.getchannel("A"), (pad, pad)); m = m.filter(ImageFilter.GaussianBlur(glow_px))
+        big = Image.new("RGBA", m.size, tuple(rgba(glow if glow is not None else fill)[:3]) + (0,)); big.putalpha(m)
         x, y = xy; w = tw(f, s)
         if align == "center": x -= w / 2
         elif align == "right": x -= w

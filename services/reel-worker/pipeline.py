@@ -412,9 +412,33 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
             words = json.load(open(os.path.splitext(cur)[0] + ".words.json"))
         except JobError as e:
             log(f"No words found ({e}); captions skipped.")
+            metrics["captions_missing"] = str(e)[:200]  # shown to admins: a captioned video went out without captions
         metrics["steps"]["transcribe"] = round(time.time() - t, 2)
 
     out = os.path.join(work, "take_effects.mp4")
+    if opts.edit == "captions" and words and opts.captions_style != "none" and not opts.effects \
+            and os.environ.get("REEL_ENGINE", "motion-graphics") != "effects":
+        # Captions only: the same caption engine as the full edit, so every video's captions look alike.
+        stage("captioning")
+        t = time.time()
+        try:
+            import mograph_engine
+
+            if mograph_engine.available():
+                got = mograph_engine.captions_only(cur, words, work, opts.captions_style, out, log, run_tracked, opts.aspect, opts.keywords, EDIT_LIMIT_SEC)
+                peak = max(peak, got.pop("peak_mb", 0))
+                metrics.update(got)
+                metrics["steps"]["render"] = round(time.time() - t, 2)
+                metrics["captions_style"] = opts.captions_style
+                metrics["total_sec"] = round(time.time() - t_all, 2)
+                metrics["peak_mb"] = peak
+                metrics["words"] = len(words)
+                return {"output": out, "metrics": metrics}
+        except Exception as e:  # noqa: BLE001 - any failure falls back to the effects engine's captions
+            if isinstance(e, JobTimeout) and remaining() < 300:
+                raise
+            log(f"Caption engine failed ({type(e).__name__}: {str(e)[:200]}); using the effects engine.")
+            metrics["fallback"] = f"{type(e).__name__}: {str(e)[:200]}"
     if use_motion_graphics(opts, words):
         # The motion-graphics engine first; on any failure, the reel-effects engine below.
         stage("planning")
@@ -424,7 +448,7 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
 
             grade = next((str(e).split(":", 1)[1] if ":" in str(e) else "warm" for e in opts.effects if str(e).startswith("grade")), None)
             src_mg = mograph_engine.grade_footage(cur, grade, work, SCRIPTS) if grade in GRADES else cur
-            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect, stage, EDIT_LIMIT_SEC)
+            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect, stage, EDIT_LIMIT_SEC, opts.keywords)
             peak = max(peak, got.pop("peak_mb", 0))
             metrics.update(got)
             metrics["steps"]["render"] = round(time.time() - t, 2)
