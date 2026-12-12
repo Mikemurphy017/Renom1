@@ -34,3 +34,8 @@ full-scene effects (`NO_MOVE`) are left alone. Tests: `services/reel-worker/test
   natural), each with its own grade, caption style, accent colour, lead graphics and camera moves, and avoids the
   advisor's last three looks and their recently used graphics. A camera pass keeps the framing changing every few
   seconds, starting moves on new spoken lines.
+
+- **Captions on light backgrounds** (`scripts/fx.py`: `light_behind`, `cap_word_imgs(dark=)`): the
+  clean, bold and shadow caption styles look at the frame behind each caption line when it first
+  shows; if it is mostly light, that line uses near-black letters with a soft white glow (keywords
+  in a dark gold) instead of white letters with a dark shadow.

@@ -82,6 +82,36 @@ STYLES = {
                               "caption_upper": True, "zoom_scale": 1.18, "headline_size": 96},
 }
 
+# ---------------------------------------------------------------- legibility (Renom)
+def rel_lum(c):
+    """WCAG relative luminance (0 black .. 1 white) of a colour."""
+    def ch(v):
+        v /= 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = rgba(c)[:3]
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+def contrast(l1, l2): return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+def fit_contrast(c, bg_l, ratio=4.0, lighter=None):
+    """The colour, darkened or lightened (hue kept) just enough to reach `ratio` against a background
+    of luminance bg_l: darker on light backgrounds, lighter on dark ones (or as `lighter` says)."""
+    if lighter is None: lighter = bg_l <= 0.179
+    base = rgba(c); target = (255, 255, 255, 255) if lighter else (0, 0, 0, 255)
+    for k in range(11):
+        cc = mix(base, target, k / 10)
+        if contrast(rel_lum(cc), bg_l) >= ratio: return "#%02X%02X%02X" % cc[:3]
+    return "#%02X%02X%02X" % target[:3]
+
+def add_halo(img, color, u, strength=0.75):
+    """A soft backing glow in `color` around everything drawn on img (RGBA), so the text reads on any
+    background: dark behind light text, light behind dark text."""
+    a = img.getchannel("A")
+    m = a.filter(ImageFilter.GaussianBlur(4 * u)).point(lambda v: min(255, v * 6))
+    m = m.filter(ImageFilter.GaussianBlur(9 * u)).point(lambda v: int(v * strength))
+    out = Image.new("RGBA", img.size, tuple(rgba(color)[:3]) + (0,)); out.putalpha(m)
+    out.alpha_composite(img); return out
+
 def surface_tokens(T, surface):
     """Tokens for drawing on a light card surface (ivory card, forest ink) or the default dark surface."""
     if surface != "light": return T

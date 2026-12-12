@@ -18,5 +18,16 @@ Changes made here:
   On a 90 s video peak memory fell from about 11 GB to 1.8 GB with frame-identical
   output. Encoder threads are capped by `MOGRAPH_THREADS` (default 8).
 
+- **Text never blends into the background** (`scripts/mograph.py`: `legibility_pass`, run before
+  every render and still; `scripts/mg_core.py`: `rel_lum`, `contrast`, `fit_contrast`, `add_halo`;
+  `scripts/mg_components.py`: element `halo`, `retone`, per-phrase caption colours, disclosure shadow).
+  Every graphic that draws text straight onto the picture (captions, panel-less overlays such as
+  stat captions, disclosures) is drawn on the real frames behind it and each line of text is scored
+  for contrast against the pixels under it. Below 3:1 it is recoloured for that background (dark ink
+  on light, light text on dark; accents darkened or lightened with their hue kept), and if the
+  background is mixed and it still doesn't read it gets a soft contrasting backing. Captions are
+  judged per run of phrases, since the background changes under them. `MOGRAPH_LEGIBILITY=0` turns
+  it off. Each change is logged as `[mograph] legibility: ...`.
+
 Everything else is as shipped by the skill. When the skill is updated, copy the new
 version over this folder and re-apply the changes above.

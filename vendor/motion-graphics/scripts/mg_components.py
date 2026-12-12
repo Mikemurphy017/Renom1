@@ -27,6 +27,7 @@ class Element:
         self.u = ctx.u * SS
         self.x = self.y = 0; self.w, self.h = ctx.W, ctx.H
         self.scene = None
+        self.halo = None   # (colour, strength): set by the legibility pass when the text needs a backing
     def pin(self, t, d=0.0, dur=None, ease=ease_out_cubic):
         dur = self.intro if dur is None else dur
         return ease((t - d) / dur) if dur > 0 else (1.0 if t >= d else 0.0)
@@ -47,7 +48,10 @@ class Element:
     def frame(self, t):
         img = Image.new("RGBA", (int(self.w) * SS, int(self.h) * SS), (0, 0, 0, 0))
         self.draw(img, t)
+        h = self.halo_at(t)
+        if h: img = add_halo(img, h[0], self.u, h[1])
         return img.reduce(SS) if SS > 1 else img
+    def halo_at(self, t): return self.halo
     def draw(self, img, t): raise NotImplementedError
     def box(self): return (self.x, self.y, self.x + self.w, self.y + self.h)
 
@@ -174,6 +178,12 @@ class SceneElement(Element):
                 shadow(img, (0, dy, W, H + dy), self.T["radius"] * u, 16 * u, self.T["shadow"] * p * out)
                 rect(img, (0, dy, W, H + dy), self.col_panel(), self.T["radius"] * u, p * out)
             self.comp.draw(img, self.ax, self.ay, t, out)
+    def retone(self, toks):
+        self.ST = toks; self.comp.T = toks
+    def make_room(self, m):
+        """Grow a panel-less overlay's box by m px each side so a halo isn't clipped."""
+        if self.layout != "overlay" or self.comp.wants_panel: return
+        self.x -= m; self.y -= m; self.w += 2 * m; self.h += 2 * m; self.ax += m * SS; self.ay += m * SS
     def col_bg(self):
         b = self.scene.get("background")
         if b == "paper": return rgba(self.T.get("paper", "#D9D2C5"))
@@ -969,12 +979,14 @@ class Disclosure(Element):
         self.w = ctx.W; self.h = int((lh(self.f) * len(self.lines) + 20 * u) / SS) + 2
         L, T_, R, B = ctx.safe_box()
         self.x = 0; self.y = int(B - self.h) if g.get("position", "bottom") == "bottom" else int(T_)
+        self.shadow_px = 3   # dark drop shadow for footage; the legibility pass drops it on light backgrounds
     def settle(self): return self.intro + 0.05
+    def retone(self, toks): self.T = toks
 
     def draw(self, img, t):
         a = self.pin(t) * self.pout(t); y = 10 * self.u
         for l in self.lines:
-            text(img, (img.width / 2, y), l, self.f, rgba(self.T["muted"]), a, align="center", shadow_px=int(3 * self.u)); y += lh(self.f)
+            text(img, (img.width / 2, y), l, self.f, rgba(self.T["muted"]), a, align="center", shadow_px=int(self.shadow_px * self.u)); y += lh(self.f)
 
 
 class Captions(Element):
@@ -1046,11 +1058,22 @@ class Captions(Element):
         if act >= 0 and T_ - p[act]["start"] < 0.13: return None
         return (ph, act)
 
+    def phrase_at(self, T_):
+        if self.hidden(T_): return None
+        return next((p for p in self.phrases if p[0]["start"] - 0.05 <= T_ < p[0]["_end"]), None)
+    def halo_at(self, t):
+        ph = self.phrase_at(self.start + t)
+        return ph[0].get("_halo", self.halo) if ph else None
     def draw(self, img, t):
-        T_ = self.start + t
-        if self.hidden(T_): return
-        ph = next((p for p in self.phrases if p[0]["start"] - 0.05 <= T_ < p[0]["_end"]), None)
+        # the legibility pass can give a phrase its own colours / stroke (the background behind captions changes)
+        ph = self.phrase_at(self.start + t)
         if not ph: return
+        T0, s0 = self.T, self.stroke
+        self.T = ph[0].get("_T", T0); self.stroke = ph[0].get("_stroke", s0)
+        try: self._draw(img, t, ph)
+        finally: self.T, self.stroke = T0, s0
+    def _draw(self, img, t, ph):
+        T_ = self.start + t
         u = self.u; W, H = img.size; st = self.style
         if st == "stack":  # GS captions: 1-3 words, phrase pops in (88% -> 100%), ink on light boards, white on dark, soft bloom
             mode = self.mode_at(T_); pt = clamp((T_ - ph[0]["start"] + 0.05) / 0.1); sc = lerp(0.88, 1.0, ease_out_cubic(pt))

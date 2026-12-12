@@ -2571,14 +2571,16 @@ def cap_blocks(words, style, keys, kmax=1, one=False):
     return out
 
 
-def soft_shadow(im, blur, alpha, dy=0):
-    a = im.split()[3].point(lambda v: v * alpha // 255); sh = Image.new('RGBA', im.size, (0, 0, 0, 255)); sh.putalpha(a)
+def soft_shadow(im, blur, alpha, dy=0, color=(0, 0, 0)):
+    a = im.split()[3].point(lambda v: v * alpha // 255); sh = Image.new('RGBA', im.size, tuple(color) + (255,)); sh.putalpha(a)
     out = Image.new('RGBA', im.size, (0, 0, 0, 0)); out.paste(sh, (0, dy), sh)
     return out.filter(ImageFilter.GaussianBlur(blur))
 
 
-def cap_word_imgs(block, u, style):
-    """One image per word on a shared baseline, plus each word's x offset and the line width."""
+def cap_word_imgs(block, u, style, dark=False):
+    """One image per word on a shared baseline, plus each word's x offset and the line width.
+    dark=True (Renom): near-black letters with a soft white glow, for a light background."""
+    ink, glow = ((24, 24, 28), (255, 255, 255)) if dark else ((255, 255, 255), (0, 0, 0))
     if style == 'clean': fs = lambda k: font('didoneib', 84 * u * fit) if k else font('montb', 62 * u * fit); space, maxw = 22 * u, 960 * u
     elif style == 'shadow': fs = lambda k: font('montb', 66 * u * fit); space, maxw = 20 * u, 900 * u
     else: fs = lambda k: font('popx', (96 if k else 84) * u * fit); space, maxw = 26 * u, 960 * u
@@ -2596,15 +2598,17 @@ def cap_word_imgs(block, u, style):
             if w['k']:
                 bx = f.getbbox(t, anchor='ls'); px_ = 14 * u
                 d.rounded_rectangle([pad + bx[0] - px_, pad + asc + bx[1] - px_ * 0.7, pad + bx[2] + px_, pad + asc + bx[3] + px_ * 0.7], 12 * u, fill=(200, 82, 74, 255))
-            d.text((pad, pad + asc), t, font=f, fill=(255, 255, 255, 255), anchor='ls')
-            im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 22 * u, 150), soft_shadow(im, 6 * u, 110, int(3 * u))), im)
+            d.text((pad, pad + asc), t, font=f, fill=((255, 255, 255) if w['k'] else ink) + (255,), anchor='ls')
+            im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 22 * u, 150, 0, glow), soft_shadow(im, 6 * u, 110, int(3 * u), glow)), im)
         elif style == 'clean':
-            d.text((pad, pad + asc), t, font=f, fill=((255, 226, 122) if w['k'] else (255, 255, 255)) + (255,), anchor='ls')
-            im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 28 * u, 153), soft_shadow(im, 8 * u, 128)), im)
+            key = (150, 96, 0) if dark else (255, 226, 122)
+            d.text((pad, pad + asc), t, font=f, fill=(key if w['k'] else ink) + (255,), anchor='ls')
+            im = Image.alpha_composite(Image.alpha_composite(soft_shadow(im, 28 * u, 153, 0, glow), soft_shadow(im, 8 * u, 128, 0, glow)), im)
         else:
-            if w['k']: d.text((pad + 4 * u, pad + asc + 6 * u), t, font=f, fill=(17, 17, 20, 255), anchor='ls')
-            d.text((pad, pad + asc), t, font=f, fill=((255, 211, 26) if w['k'] else (255, 255, 255)) + (255,), anchor='ls')
-            im = Image.alpha_composite(soft_shadow(im, 14 * u, 140, int(4 * u)), im)
+            if w['k']: d.text((pad + 4 * u, pad + asc + 6 * u), t, font=f, fill=((255, 255, 255) if dark else (17, 17, 20)) + (255,), anchor='ls')
+            key = (160, 100, 0) if dark else (255, 211, 26)
+            d.text((pad, pad + asc), t, font=f, fill=(key if w['k'] else ink) + (255,), anchor='ls')
+            im = Image.alpha_composite(soft_shadow(im, 14 * u, 140, int(4 * u), glow), im)
         out.append((to_np(im) if style in ('clean', 'shadow') else im, x - pad, w['s'])); x += wd + space
     return out, total, hgt
 
@@ -2626,6 +2630,17 @@ CAP_HIDE = {'halftone-paper', 'checklist', 'liquid-glass-graph', 'tier-list', 'm
             'glass-widgets', 'timeline', 'profile-wall', 'headline-wall', 'pastel-word', 'check-pills'}  # these own the lower screen
 
 
+def light_behind(c, x0, y0, x1, y1, share=0.6):
+    """True when most of the frame in the box is light: luminance above the point where white and black
+    text have equal contrast (WCAG relative luminance 0.179)."""
+    x0, y0 = max(0, int(x0)), max(0, int(y0)); x1, y1 = min(c.W, int(x1)), min(c.H, int(y1))
+    if x1 <= x0 or y1 <= y0: return False
+    a = np.clip(c.img[y0:y1, x0:x1, :3], 0, 1)
+    a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    L = a[..., 0] * 0.2126 + a[..., 1] * 0.7152 + a[..., 2] * 0.0722
+    return float((L > 0.179).mean()) > share
+
+
 @effect('captions', 'word-by-word captions in Adam Digital styles: clean (default), bold, pill or grey')
 def fx_captions(c, e):
     hide = cached(e, 'hide', lambda: [tuple(float(x) for x in h.split('-')[:2]) for h in str(e.o.get('hide', '')).split('|') if '-' in h])
@@ -2645,6 +2660,10 @@ def fx_captions(c, e):
         words, total, hgt = cached(e, ('w', j), lambda: cap_word_imgs(b, u, style))
         yc = max(yc, chin + hgt * 0.35) if e.o.get('y') is None else yc
         if c.cardbot: yc = c.cardbot + hgt * 0.42
+        # Renom: white letters must not sit on a light background. Look at what's behind this line the
+        # first time it shows; if it is mostly light, use dark letters with a white glow instead.
+        if cached(e, ('light', j), lambda: light_behind(c, c.W / 2 - total / 2, yc - hgt * 0.3, c.W / 2 + total / 2, yc + hgt * 0.3)):
+            words, total, hgt = cached(e, ('wd', j), lambda: cap_word_imgs(b, u, style, dark=True))
         for n, (im, xo, ws) in enumerate(words):
             dt = c.t - ws + 0.06
             if dt < 0 and n and style != 'shadow': continue

@@ -347,6 +347,161 @@ def z_order(e):
     if getattr(e, "layout", "") == "full_screen": return 1
     return 0
 
+# ============================================================================ legibility (Renom)
+# Text must never blend into what's behind it. Before rendering, every graphic that draws text straight
+# onto the picture (captions, panel-less overlays such as stat captions, disclosures) is drawn on the
+# actual frames behind it, and the contrast between each letter and the pixels under it is measured.
+# If too many letters fall under 3:1 (WCAG large-text minimum), the text is recoloured for the
+# background (dark ink on light, light on dark, accents darkened/lightened with their hue kept); if the
+# background is mixed or busy and it still doesn't read, the text gets a soft contrasting halo.
+LEGIBLE = 3.0      # contrast every letter should reach
+LEGIBLE_PCT = 8    # ... measured at this percentile of letter pixels (a few stray pixels don't count, a word does)
+LUM_MID = 0.179    # luminance where white and black text have equal contrast: above it a background is "light"
+
+def _needs_legibility(e):
+    if e.kind == "captions": return e.style != "strip"            # strip draws its own bar
+    if e.kind == "disclosure": return True
+    if e.kind == "scene": return e.layout == "overlay" and not e.comp.wants_panel
+    return False
+
+def _toks_for(T, tone, bg_l):
+    """Tokens for text on a light (tone 'light') or dark background of luminance bg_l (its worst part)."""
+    def neutral(c): r, g, b = rgba(c)[:3]; return max(r, g, b) - min(r, g, b) < 40
+    if tone == "light":
+        L = surface_tokens(T, "light") if all(k in T for k in ("card", "ink", "ink_muted")) else dict(T, _surface="light")
+        for k in ("text", "ink", "ink_accent", "accent"):
+            if k in L: L[k] = fit_contrast(L[k], bg_l, 4.5, lighter=False)
+        for k in ("muted", "ink_muted"):
+            if k in L: L[k] = fit_contrast(L[k], bg_l, 3.5, lighter=False)
+    else:
+        L = dict(T); L.pop("_surface", None)
+        if rel_lum(L.get("text", "#FFFFFF")) < 0.4: L["text"] = "#FFFFFF"
+        if neutral(L.get("accent", "#FFFFFF")): L["accent"] = L["text"]   # a grey/black accent has no hue to keep
+        for k in ("text", "accent"): L[k] = fit_contrast(L[k], bg_l, 7.0, lighter=True)
+        L["muted"] = fit_contrast(L.get("muted", L["text"]), bg_l, 3.5, lighter=True)
+    return L
+
+def legibility_pass(ctx, els, spec, log=print):
+    if os.environ.get("MOGRAPH_LEGIBILITY", "1") == "0": return
+    import numpy as np
+    order = sorted(els, key=lambda e: (z_order(e), e.start))
+    iw, ih = ctx.info["width"], ctx.info["height"]; base_cache = {}; frame_cache = {}
+
+    # what to sample: (element, [(times, apply_tokens, apply_halo, label)])
+    plans = []
+    for el in order:
+        if not _needs_legibility(el): continue
+        T0 = el.T if el.kind != "scene" else el.ST; jobs = []
+        if el.kind == "captions":
+            # the background changes under captions, so decide per run of phrases (~2.5 s or more)
+            runs, cur = [], []
+            for ph in el.phrases:
+                cur.append(ph)
+                if ph[0]["_end"] - cur[0][0]["start"] >= 2.5: runs.append(cur); cur = []
+            if cur: runs.append(cur)
+            for run in runs:
+                pick = [run[0], run[-1]] if len(run) > 1 else run
+                times = [min(p[0]["_end"] - 0.02, max(w["end"] for w in p)) for p in pick]
+                def toks(tone, bl, run=run, T0=T0):
+                    for p in run:
+                        p[0]["_T"] = _toks_for(T0, tone, bl)
+                        if tone == "light": p[0]["_stroke"] = 0
+                def halo(h, run=run):
+                    for p in run: p[0]["_halo"] = h
+                jobs.append((times, toks, halo, f"{el.idx} {run[0][0]['start']:.1f}-{run[-1][0]['_end']:.1f}s"))
+        else:
+            a = el.start + min(max(0.6, el.intro + 0.2), el.dur * 0.5); b = el.start + max(el.dur - el.outro - 0.05, el.dur * 0.5)
+            def toks(tone, bl, el=el, T0=T0):
+                el.retone(_toks_for(T0, tone, bl))
+                if el.kind == "disclosure" and tone == "light": el.shadow_px = 0
+            def halo(h, el=el):
+                if el.kind == "scene": el.make_room(int(30 * ctx.u)); under.clear()
+                el.halo = h
+            jobs.append(([a, (a + b) / 2, b], toks, halo, el.idx))
+        plans.append((el, jobs))
+    if not plans: return
+
+    def base(t):
+        k = round(t, 2)
+        if k not in base_cache: base_cache[k] = base_frame_pil(ctx, src_frame(spec["input"], ctx.tm.src(t), iw, ih), t)
+        return base_cache[k]
+    # fetch every camera frame the pass needs up front, several at a time
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(base, sorted({round(t, 2) for _, jobs in plans for j in jobs for t in j[0]})))
+
+    def lum(a):
+        a = a.astype(np.float32) / 255.0
+        a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        return a[..., 0] * 0.2126 + a[..., 1] * 0.7152 + a[..., 2] * 0.0722
+    def frame_of(e, t):
+        k = e.frame_key(t - e.start)
+        if k is None: return e.frame(t - e.start)
+        k = (e.idx, repr(k), id(e.halo))
+        if k not in frame_cache: frame_cache[k] = e.frame(t - e.start)
+        return frame_cache[k]
+    under = {}
+    def behind(el, t):
+        """The picture behind el at output time t: camera frame plus every graphic drawn before el."""
+        k = (el.idx, round(t, 2))
+        if k not in under:
+            img = base(t).copy()
+            for e in order:
+                if e is el: break
+                if e.start <= t < e.start + e.dur and not getattr(e, "behind", False):
+                    img.alpha_composite(frame_of(e, t), (int(round(e.x)), int(round(e.y))))
+            x, y = int(round(el.x)), int(round(el.y))
+            under[k] = lum(np.asarray(img.crop((x, y, x + int(el.w), y + int(el.h))).convert("RGB")))
+        return under[k]
+    def measure(el, times):
+        """Contrast of el's letters against the pixels under them. Each line of text is scored on its own
+        (a small line over footage must read as well as a big one over a light board); the worst line counts."""
+        lt, lb, lines = [], [], []
+        for t in times:
+            fg = np.asarray(el.frame(t - el.start))
+            m = fg[..., 3] > 200
+            if m.sum() < 40: continue
+            bg = behind(el, t)
+            if bg.shape != m.shape: continue
+            ft = lum(fg[..., :3])
+            if el.kind == "captions" and el.stroke >= 2 and (ft[m] > 0.5).mean() > 0.2:
+                m = m & (ft > 0.05)   # light letters with a dark outline: score the letters, not the outline
+            rows = np.flatnonzero(m.any(axis=1))
+            for r in np.split(rows, np.flatnonzero(np.diff(rows) > 2) + 1):   # text lines = runs of rows with ink
+                mm = np.zeros_like(m); mm[r[0]:r[-1] + 1] = m[r[0]:r[-1] + 1]
+                if mm.sum() < 40: continue
+                a, b = ft[mm], bg[mm]
+                ratio = (np.maximum(a, b) + 0.05) / (np.minimum(a, b) + 0.05)
+                lines.append((float(np.percentile(ratio, LEGIBLE_PCT)), float((b > LUM_MID).mean())))
+                lt.append(a); lb.append(b)
+        if not lines: return None
+        lt, lb = np.concatenate(lt), np.concatenate(lb); lights = [l for _, l in lines]
+        return {"score": min(sc for sc, _ in lines), "light": float((lb > LUM_MID).mean()),
+                "mixed": min(lights) < 0.25 and max(lights) > 0.75,
+                "text_l": float(np.median(lt)), "text_hi": float(np.percentile(lt, 90)), # reference luminance for each side: the brightest of the dark pixels, the darkest of the light ones
+                "dark_ref": float(np.percentile(lb[lb <= LUM_MID], 85)) if (lb <= LUM_MID).any() else LUM_MID,
+                "light_ref": float(np.percentile(lb[lb > LUM_MID], 15)) if (lb > LUM_MID).any() else LUM_MID}
+
+    for el, jobs in plans:
+        # outlined captions (and box captions, whose outline + box are their own backing) read on footage
+        # and mixed backgrounds as they are; they only change on a plainly light background, to dark ink
+        for times, apply_toks, apply_halo, label in jobs:
+            r0 = measure(el, times)
+            if r0 is None: continue
+            # a dark outline only helps light letters; dark letters with a dark outline are judged like any text
+            if el.kind == "captions" and el.stroke >= 2 and r0["text_hi"] > 0.5:
+                if r0["light"] >= 0.9 and r0["text_hi"] > 0.5:   # light fill (the outline is dark) on a light board
+                    apply_toks("light", r0["light_ref"]); log(f"[mograph] legibility: {label} switched to dark text on a light background")
+                continue
+            if r0["score"] >= LEGIBLE: continue
+            mixed = r0["mixed"] or 0.25 < r0["light"] < 0.75
+            tone = "light" if r0["light"] >= 0.5 else "dark"
+            apply_toks(tone, r0["light_ref"] if tone == "light" else r0["dark_ref"])
+            r1 = measure(el, times) or r0
+            what = f"recoloured for a {tone} background"
+            if r1["score"] < LEGIBLE or (mixed and r1["score"] < 4.5):
+                apply_halo(("#FFFFFF", 0.85) if r1["text_l"] < LUM_MID else ("#000000", 0.7)); what += " + soft backing"
+            log(f"[mograph] legibility: {label} {what} (worst line {r0['score']:.1f}:1 -> {r1['score']:.1f}:1 before any backing)")
+
 # ============================================================================ accuracy / compliance
 WORDNUM = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                                       "sixteen seventeen eighteen nineteen".split())}
@@ -671,6 +826,7 @@ def render(spec_path, out=None, draft=False, force=False, crf=18, keep=False):
     spec = load_spec(spec_path); ctx, els = build(spec, draft)
     issues = run_checks(ctx, els)
     if print_issues(issues) and not force: raise SystemExit("[mograph] fix the errors above (or --force to render anyway)")
+    legibility_pass(ctx, els, spec); lap("legibility checked")
     out = out or spec.get("output") or os.path.splitext(spec["input"])[0] + ("_draft" if draft else "_edit") + ".mp4"
     out = out if os.path.isabs(out) else os.path.join(spec["_base_dir"], out)
     tmp = tempfile.mkdtemp(prefix="mograph_")
@@ -787,6 +943,7 @@ def stills(spec_path, times=None, outdir=None):
     if not times:  # default: ~1.2 s into every graphic + its midpoint
         times = sorted({round(min(e.start + 1.2, e.start + e.dur / 2), 2) for e in els if e.kind in ("scene", "lower_third", "callout")} |
                        {round(e.start + e.dur * 0.7, 2) for e in els if e.kind == "scene"})
+    legibility_pass(ctx, els, spec)
     order = sorted(els, key=lambda e: (z_order(e), e.start)); paths = []
     seg = segmenter_for(ctx) if any(getattr(e, "behind", False) for e in els) else None
     for t in times:
