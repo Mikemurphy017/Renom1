@@ -138,6 +138,9 @@ def run_job(jid: str) -> None:
         dl = round(time.time() - t, 2)
         opts = pipeline.Options.parse(job.get("options"))
         res = pipeline.process(src, work, opts, log, stage)
+        if os.environ.get("MOTION_PACK_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
+            import motion_pack  # optional extra graphics; off by default, never fails the job
+            res = motion_pack.maybe_apply(res, job.get("options"), work, log)
         res["metrics"]["steps"]["download"] = dl
         finish(jid, status="done", stage="done", output=res["output"], metrics=res["metrics"])
         print(f"[job {jid[:8]}] done in {time.time() - t_job:.0f}s (engine {res['metrics'].get('engine', 'effects')}, peak {res['metrics'].get('peak_mb')} MB)", flush=True)

@@ -1,8 +1,8 @@
 # Motion Pack
 
 Twelve animated graphics for Renom videos, kept apart from the existing edit, caption and
-render code. Nothing in the worker uses this module yet. It will be switched on in a later
-phase, behind `MOTION_PACK_ENABLED` (off by default).
+render code. The worker calls it from one place, only when `MOTION_PACK_ENABLED` is set
+(off by default).
 
 ## Status
 
@@ -12,7 +12,32 @@ phase, behind `MOTION_PACK_ENABLED` (off by default).
   (`templates.clean_params`).
 - Phase 4: #01 Karaoke captions for a whole video, from the existing word timestamps
   (`karaoke.py`).
-- Still to come: the worker hook behind `MOTION_PACK_ENABLED` (Phase 5).
+- Phase 5: one hook in `server.py` behind `MOTION_PACK_ENABLED` (off by default); Chromium in
+  the worker image.
+
+## Turning it on
+
+1. On the `reel-worker` service in Railway, add the variable `MOTION_PACK_ENABLED` = `true`.
+   Without it (the default) the worker never imports this module and behaves exactly as before.
+2. A job asks for graphics in its options (the app doesn't send this yet):
+
+   ```json
+   {"captions_style": "none",
+    "motion_pack": {
+      "karaoke": true,
+      "graphics": [{"template": "name-tag", "start": 1.5,
+                    "params": {"name": "Alex Morgan", "title": "Financial Advisor"}}]}}
+   ```
+
+   - `graphics`: up to 8, each `{template, start, params, duration?}`.
+   - `karaoke`: `true` or an object of #01 inputs (`highlight`, `textColor`...). Only with
+     `captions_style: "none"`; it pauses while another Motion Pack graphic is on screen.
+3. The hook runs after the normal edit. It never fails a job: on any error the normal edit's
+   video is delivered and the reason is in the job's metrics under `motion_pack.error`.
+   Metrics also show what was requested, whether it was applied, and how long it took.
+
+The worker image installs Playwright 1.63.0 and its headless Chromium shell under
+`/opt/pw-browsers`, and the build fails if Chromium doesn't start or the module doesn't load.
 
 ## Render and composite
 

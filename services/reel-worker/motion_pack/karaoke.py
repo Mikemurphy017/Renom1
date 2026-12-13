@@ -154,9 +154,11 @@ def drop_blocked(groups: list[list[dict]], spans) -> list[list[dict]]:
 # -- the job ------------------------------------------------------------------------------------
 
 def plan(output: str, work: str, video_duration: float, video_size: tuple[int, int],
-         captions_style: str = "none", params: dict | None = None) -> dict | None:
+         captions_style: str = "none", params: dict | None = None,
+         avoid: list[tuple[float, float]] | None = None) -> dict | None:
     """The Motion Pack spec for karaoke captions over the finished `output`, or None when there
-    is nothing to caption. Raises KaraokeError if the house captions are on."""
+    is nothing to caption. `avoid`: extra output-time ranges to leave clear (other Motion Pack
+    graphics on the same video). Raises KaraokeError if the house captions are on."""
     if captions_style not in ("none", "", None):
         raise KaraokeError("karaoke needs the house captions turned off (captions style 'none')")
     wp = find_words(work)
@@ -171,7 +173,7 @@ def plan(output: str, work: str, video_duration: float, video_size: tuple[int, i
     vw, vh = video_size
     cy = vh * (0.64 if vh > vw * 1.2 else 0.74)
     band = (cy - vh * 0.12, cy + vh * 0.12)
-    groups = drop_blocked(phrases(words), blocked_spans(edl, band))
+    groups = drop_blocked(phrases(words), blocked_spans(edl, band) + list(avoid or []))
     if not groups:
         return None
     flat = [dict(w, g=i) for i, g in enumerate(groups) for w in g]

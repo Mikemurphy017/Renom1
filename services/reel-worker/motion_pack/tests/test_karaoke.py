@@ -109,6 +109,12 @@ class PlanTests(unittest.TestCase):
         # survives the input check unchanged
         self.assertEqual(T.clean_params("karaoke-captions", spec["params"])["words"][1]["g"], ws[1]["g"])
 
+    def test_avoid_other_graphics(self):
+        json.dump([W("one", 0.5, 0.9), W("two.", 1.0, 1.3), W("three", 2.5, 2.9), W("four.", 3.0, 3.3),
+                   W("five", 6.0, 6.4)], open(os.path.join(self.d, "take_trim.words.json"), "w"))
+        spec = K.plan(self.out, self.d, 10, (1080, 1920), avoid=[(2.0, 4.0)])
+        self.assertEqual([w["w"] for w in spec["params"]["words"]], ["one", "two.", "five"])
+
     def test_prefers_editor_copy_of_words(self):
         json.dump([W("old", 0.5, 0.9)], open(os.path.join(self.d, "take_trim.words.json"), "w"))
         json.dump({"words": [{"word": "Editor", "start": 1.0, "end": 1.3}]}, open(os.path.join(self.d, "mg.words.json"), "w"))

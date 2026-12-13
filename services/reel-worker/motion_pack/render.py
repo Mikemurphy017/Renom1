@@ -42,6 +42,7 @@ CHROME_ARGS = [
     "--disable-sync",
     "--metrics-recording-only",
     "--disable-default-apps",
+    "--disable-dev-shm-usage",  # containers often have a tiny /dev/shm
 ]
 
 MAX_SCALE = 2.0          # never supersample more than 2x (a 4K frame from a 1080 layout)
