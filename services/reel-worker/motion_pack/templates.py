@@ -79,6 +79,7 @@ PARAMS: dict[str, dict[str, str]] = {
 RESERVED = {"aspect": "aspect", "bg": "bg", "duration": "number"}
 MAX_TEXT = 120
 MAX_ITEMS = 12
+MAX_RECORDS = 3000  # a whole video's words for #01
 
 
 class ParamError(ValueError):
@@ -141,7 +142,7 @@ _CHECK = {
     "texts": lambda v: [_text(x) for x in _list(v)],
     "colors": lambda v: [_color(x) for x in _list(v)],
     "numbers": lambda v: [_number(x) for x in _list(v, 400)],
-    "records": lambda v: [_record(x) for x in _list(v, 400)],
+    "records": lambda v: [_record(x) for x in _list(v, MAX_RECORDS)],
     "aspect": lambda v: v if v in ASPECTS else (_ for _ in ()).throw(ParamError(f"bad aspect {v!r}")),
     "bg": lambda v: v if v in ("none", "scene") else (_ for _ in ()).throw(ParamError(f"bad bg {v!r}")),
 }

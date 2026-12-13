@@ -37,6 +37,8 @@ class Placement:
     duration: float    # graphic length in seconds
     label: str = ""
     extra: dict = field(default_factory=dict)
+    layout: tuple = ()  # (W, H) layout frame the graphic was designed in
+    box: tuple = ()     # (x, y, w, h) part of that frame the file holds; () = the whole frame
 
 
 def probe(path: str) -> VideoInfo:
@@ -79,11 +81,20 @@ def filter_graph(info: VideoInfo, items: list[Placement]) -> str:
     parts, base = [], "[0:v]"
     for i, it in enumerate(items, start=1):
         s = max(0.0, float(it.start))
-        parts.append(
-            f"[{i}:v]scale=w={info.width}:h={info.height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-            f"format=yuva444p,setpts=PTS-STARTPTS+{s:.3f}/TB[g{i}]")
+        if it.layout and it.box:
+            # A strip of the layout frame: scale it like the whole frame would be, put it in its place.
+            lw, lh = it.layout
+            bx, by, bw, bh = it.box
+            f = min(info.width / lw, info.height / lh)
+            ox, oy = (info.width - lw * f) / 2 + bx * f, (info.height - lh * f) / 2 + by * f
+            size = f"scale=w={max(2, round(bw * f / 2) * 2)}:h={max(2, round(bh * f / 2) * 2)}:flags=lanczos"
+            pos = f"x={round(ox)}:y={round(oy)}"
+        else:
+            size = (f"scale=w={info.width}:h={info.height}:force_original_aspect_ratio=decrease:flags=lanczos")
+            pos = "x=(W-w)/2:y=(H-h)/2"
+        parts.append(f"[{i}:v]{size},format=yuva444p,setpts=PTS-STARTPTS+{s:.3f}/TB[g{i}]")
         nxt = f"[v{i}]"
-        parts.append(f"{base}[g{i}]overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0:format=auto"
+        parts.append(f"{base}[g{i}]overlay={pos}:eof_action=pass:repeatlast=0:format=auto"
                      f":enable='between(t,{s:.3f},{s + it.duration:.3f})'{nxt}")
         base = nxt
     parts.append(f"{base}format=yuv420p[vout]")

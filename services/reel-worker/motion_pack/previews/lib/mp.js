@@ -180,6 +180,8 @@
         window.__timelines = window.__timelines || {};
         window.__timelines[def.id] = tl;
         tl.seek(0, false);
+        // Optional: the part of the frame the graphic ever draws in, {x, y, w, h} in layout px.
+        window.__mp.bounds = ctx.bounds || null;
         if (!RENDER) {
           var refit = function () { fit(stage, W, H); };
           refit(); window.addEventListener("resize", refit);

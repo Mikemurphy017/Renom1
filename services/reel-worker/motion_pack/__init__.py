@@ -26,9 +26,13 @@ def render_graphic(spec: dict, info: C.VideoInfo, work_dir: str, index: int = 0,
     t = T.get(spec["template"])
     aspect, scale = C.plan_size(info)
     out = os.path.join(work_dir, f"mp_{index:02d}_{t.id}.mov")
+    dur = float(spec.get("duration") or t.duration)
+    limit = max(R.DEFAULT_TIME_LIMIT, 60 + dur * 30 * 0.6)  # long graphics (a whole video's captions) get longer
     r = R.render(t.id, out, params=spec.get("params") or {}, aspect=aspect, scale=scale,
-                 duration=spec.get("duration"), bg=spec.get("bg"), log=log)
-    return C.Placement(path=r.path, start=float(spec.get("start", 0.0)), duration=r.duration, label=t.id)
+                 duration=spec.get("duration"), bg=spec.get("bg"), time_limit=limit, log=log)
+    full = r.box == (0, 0) + tuple(r.layout)
+    return C.Placement(path=r.path, start=float(spec.get("start", 0.0)), duration=r.duration, label=t.id,
+                       layout=() if full else r.layout, box=() if full else r.box)
 
 
 def apply(src: str, specs: list[dict], out: str, work_dir: str,

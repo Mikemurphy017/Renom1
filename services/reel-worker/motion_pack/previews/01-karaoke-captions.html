@@ -5,7 +5,7 @@
 <style>
   .kc-wrap { left: 0; right: 0; display: flex; justify-content: center; }
   .kc-line { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-content: center;
-             column-gap: .26em; row-gap: .02em; line-height: 1.02; text-align: center; }
+             column-gap: .34em; row-gap: .02em; line-height: 1.02; text-align: center; }
   .kc-word { position: relative; display: inline-block; z-index: 2; font-family: "Anton", sans-serif;
              text-transform: uppercase; letter-spacing: .01em; color: var(--kc-text);
              -webkit-text-stroke: .15em var(--kc-outline); paint-order: stroke fill;
@@ -19,7 +19,8 @@
 /*
  * 01 Karaoke captions (bold Reels style).
  * Inputs: text, or words = [{w, s, e}] in seconds (the worker's word timestamps, relative to
- * the clip start). highlight / textColor / outline colours, position ("lower" | "center").
+ * the clip start; an optional group number g shows the words one phrase at a time).
+ * highlight / textColor / outline colours, position ("lower" | "center").
  */
 MP.define({
   id: "karaoke-captions", title: "01 Karaoke captions", aspect: "9:16", duration: 4,
@@ -43,31 +44,59 @@ MP.define({
     var st = ctx.stage.style;
     st.setProperty("--kc-hi", p.highlight); st.setProperty("--kc-text", p.textColor); st.setProperty("--kc-outline", p.outline);
     var size = (ctx.vertical ? 182 : ctx.wide ? 128 : 150) * u;
-    var wrap = MP.el("div", "kc-wrap", ctx.stage);
-    var line = MP.el("div", "kc-line", wrap);
-    line.style.fontSize = size + "px";
-    line.style.maxWidth = ctx.W * (ctx.vertical ? 0.84 : 0.8) + "px";
-    var box = MP.el("div", "kc-box", line);
-    var spans = words.map(function (w) { return MP.el("span", "kc-word", line, MP.esc(w.w)); });
     var cy = ctx.H * (p.position === "center" ? 0.5 : ctx.vertical ? 0.64 : 0.74);
-    wrap.style.top = cy - line.offsetHeight / 2 + "px";
+    function rect(s, f) { var padX = 0.14 * f, padY = 0.04 * f;
+      return { x: s.offsetLeft - padX, y: s.offsetTop - padY, w: s.offsetWidth + padX * 2, h: s.offsetHeight * 0.88 + padY * 2 }; }  // caps only: trim the empty descender band
 
-    var padX = 0.14 * size, padY = 0.04 * size;
-    function rect(s) { return { x: s.offsetLeft - padX, y: s.offsetTop - padY, w: s.offsetWidth + padX * 2, h: s.offsetHeight * 0.88 + padY * 2 }; }  // caps only: trim the empty descender band
-
-    spans.forEach(function (s) { gsap.set(s, { opacity: 0, scale: 0.35, y: 0.12 * size, transformOrigin: "50% 70%" }); });
-    var r0 = rect(spans[0]);
-    gsap.set(box, { x: r0.x, y: r0.y, width: r0.w, height: r0.h, opacity: 0, scale: 0.6, rotation: -3 });
-
+    // Pages: words that carry a group number "g" (a whole video's captions, grouped by the worker)
+    // show one phrase at a time; without it, every word is one phrase.
+    var pages = [];
     words.forEach(function (w, i) {
-      var s = spans[i], r = rect(s);
-      tl.to(s, { keyframes: [{ opacity: 1, scale: 1.14, y: 0, duration: 0.12, ease: "power2.out" },
-                             { scale: 1, duration: 0.16, ease: "back.out(3)" }] }, w.s);
-      if (i === 0) tl.to(box, { opacity: 1, scale: 1, duration: 0.18, ease: "back.out(2.4)" }, w.s);
-      else tl.to(box, { x: r.x, y: r.y, width: r.w, height: r.h, rotation: i % 2 ? 2.5 : -2.5,
-                        duration: 0.16, ease: "power3.out" }, w.s);
+      var g = Array.isArray(p.words) && p.words[i] && p.words[i].g != null ? Number(p.words[i].g) : 0;
+      if (!pages.length || pages[pages.length - 1].g !== g) pages.push({ g: g, words: [] });
+      pages[pages.length - 1].words.push(w);
     });
-    tl.to(line, { opacity: 0, y: -0.1 * size, duration: 0.3, ease: "power2.in" }, end - 0.3);
+    var top = Infinity, bottom = -Infinity;
+
+    pages.forEach(function (pg, pi) {
+      var wrap = MP.el("div", "kc-wrap", ctx.stage);
+      var line = MP.el("div", "kc-line", wrap);
+      line.style.fontSize = size + "px";
+      line.style.maxWidth = ctx.W * (ctx.vertical ? 0.84 : 0.8) + "px";
+      var box = MP.el("div", "kc-box", line);
+      var spans = pg.words.map(function (w) { return MP.el("span", "kc-word", line, MP.esc(w.w)); });
+      // Fit: the widest word (with its outline and pop) must fit the line, and a phrase that wraps
+      // to more than two lines is shrunk to fit two.
+      var fs = size, room = parseFloat(line.style.maxWidth) / 1.18;
+      var widest = Math.max.apply(null, spans.map(function (s) { return s.offsetWidth; }));
+      if (widest > room) { fs = size * room / widest; line.style.fontSize = fs + "px"; }
+      if (line.offsetHeight > fs * 2.2) { fs *= Math.sqrt(fs * 2.1 / line.offsetHeight); line.style.fontSize = fs + "px"; }
+      var lh = line.offsetHeight;
+      wrap.style.top = cy - lh / 2 + "px";
+      top = Math.min(top, cy - lh / 2); bottom = Math.max(bottom, cy + lh / 2);
+
+      var a = pg.words[0].s, next = pages[pi + 1] ? pages[pi + 1].words[0].s : D;
+      var b = pages.length > 1 ? Math.min(next, pg.words[pg.words.length - 1].e + 0.6) : end;
+      gsap.set(wrap, { opacity: 0 });
+      tl.set(wrap, { opacity: 1 }, Math.max(0, a - 0.001));
+      spans.forEach(function (s) { gsap.set(s, { opacity: 0, scale: 0.35, y: 0.12 * size, transformOrigin: "50% 70%" }); });
+      var r0 = rect(spans[0], fs);
+      gsap.set(box, { x: r0.x, y: r0.y, width: r0.w, height: r0.h, opacity: 0, scale: 0.6, rotation: -3 });
+      pg.words.forEach(function (w, i) {
+        var s = spans[i], r = rect(s, fs);
+        tl.to(s, { keyframes: [{ opacity: 1, scale: 1.14, y: 0, duration: 0.12, ease: "power2.out" },
+                               { scale: 1, duration: 0.16, ease: "back.out(3)" }] }, w.s);
+        if (i === 0) tl.to(box, { opacity: 1, scale: 1, duration: 0.18, ease: "back.out(2.4)" }, w.s);
+        else tl.to(box, { x: r.x, y: r.y, width: r.w, height: r.h, rotation: i % 2 ? 2.5 : -2.5,
+                          duration: 0.16, ease: "power3.out" }, w.s);
+      });
+      if (pages.length > 1 && b < next - 0.02) tl.to(line, { opacity: 0, duration: 0.15, ease: "power1.in" }, b - 0.15);
+      tl.set(wrap, { opacity: 0 }, pages.length > 1 ? b : end);
+      if (pages.length === 1) tl.to(line, { opacity: 0, y: -0.1 * size, duration: 0.3, ease: "power2.in" }, end - 0.3);
+    });
+    // The band the captions use (layout px), so the renderer can capture just that strip.
+    var m = size * 0.35;
+    ctx.bounds = { x: 0, y: Math.max(0, Math.floor(top - m)), w: ctx.W, h: Math.min(ctx.H, Math.ceil(bottom + m)) - Math.max(0, Math.floor(top - m)) };
   },
 });
 </script></body></html>

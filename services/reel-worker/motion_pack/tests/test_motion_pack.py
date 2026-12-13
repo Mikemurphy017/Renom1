@@ -97,6 +97,20 @@ class CompositePlanTests(unittest.TestCase):
         self.assertIn("[v1][g2]overlay", g)
         self.assertTrue(g.endswith("[v2]format=yuv420p[vout]"))
 
+    def test_strip_placement(self):
+        # a 1080x1920 layout strip at y=1010 on a 720x1280 video: scaled by 2/3 and moved to y≈673
+        info = C.VideoInfo(720, 1280, 10, 30, True)
+        g = C.filter_graph(info, [C.Placement("k.mov", 0, 10, layout=(1080, 1920), box=(0, 1010, 1080, 438))])
+        self.assertIn("scale=w=720:h=292", g)
+        self.assertIn("overlay=x=0:y=673", g)
+
+    def test_render_box(self):
+        from motion_pack import render as R
+        self.assertEqual(R._box(None, 1080, 1920, 1), (0, 0, 1080, 1920))
+        self.assertEqual(R._box({"x": -5, "y": 1800, "w": 2000, "h": 400}, 1080, 1920, 1), (0, 1800, 1080, 120))
+        self.assertEqual(R._box({"x": 0, "y": 0, "w": 4, "h": 4}, 1080, 1920, 1), (0, 0, 1080, 1920))
+        self.assertEqual(R._box({"y": 3}, 1080, 1920, 1), (0, 0, 1080, 1920))
+
     def test_probe(self):
         d = tempfile.mkdtemp()
         try:
@@ -127,6 +141,31 @@ class EndToEndTests(unittest.TestCase):
             pix = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
                                   "stream=pix_fmt", "-of", "csv=p=0", mov], capture_output=True, text=True).stdout
             self.assertTrue(pix.strip().startswith("yuva"), pix)
+        finally:
+            shutil.rmtree(d)
+
+
+@unittest.skipUnless(os.environ.get("MOTION_PACK_RENDER_TESTS") == "1" or _have_browser(),
+                     "Playwright not installed")
+class KaraokeEndToEndTests(unittest.TestCase):
+    def test_karaoke_strip_on_video(self):
+        import json
+        from motion_pack import karaoke as K
+        d = tempfile.mkdtemp()
+        try:
+            out = os.path.join(d, "take_effects.mp4")
+            _make_video(out, 540, 960, 3)
+            json.dump([{"w": "Plan", "s": 0.3, "e": 0.6}, {"w": "ahead.", "s": 0.7, "e": 1.1},
+                       {"w": "Start", "s": 1.6, "e": 1.9}, {"w": "today.", "s": 2.0, "e": 2.4}],
+                      open(os.path.join(d, "take_trim.words.json"), "w"))
+            spec = K.plan(out, d, 3.0, (540, 960))
+            res = os.path.join(d, "k.mp4")
+            apply(out, [spec], res, os.path.join(d, "mp"))
+            mov = os.path.join(d, "mp", "mp_00_karaoke-captions.mov")
+            dims = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                                   "-of", "csv=p=0", mov], capture_output=True, text=True).stdout.strip().split(",")
+            self.assertLess(int(dims[1]), 960 // 2, "only the caption strip is rendered")
+            self.assertAlmostEqual(C.probe(res).duration, 3.0, delta=0.05)
         finally:
             shutil.rmtree(d)
 

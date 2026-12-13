@@ -63,10 +63,13 @@ class Rendered:
     duration: float
     frames: int
     seconds: float      # wall time spent
+    layout: tuple = ()  # (W, H) of the full layout frame, in layout px
+    box: tuple = ()     # (x, y, w, h) captured part of that frame, in layout px (the whole frame if not cropped)
 
 
 def _ffmpeg_cmd(fmt: str, fps: int, out: str) -> list[str]:
-    head = ["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "png", "-i", "-"]
+    head = ["ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "png", "-i", "-",
+            "-vf", "format=rgba,pad=ceil(iw/2)*2:ceil(ih/2)*2:0:0:color=black@0"]
     if fmt == "webm":
         return head + ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "24",
                        "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-auto-alt-ref", "0", out]
@@ -141,8 +144,9 @@ def render(template: str, out: str, params: dict | None = None, aspect: str | No
         log(f"motion pack: blocked {len(blocked)} outside request(s) from {t.id}: {blocked[:3]}")
     secs = time.monotonic() - started
     log(f"motion pack: {t.id} rendered in {secs:.1f}s")
-    return Rendered(out, t.id, info["a"], round(info["w"] * scale), round(info["h"] * scale), fps,
-                    info["d"], info["frames"], secs)
+    box = info["box"]
+    return Rendered(out, t.id, info["a"], round(box[2] * scale), round(box[3] * scale), fps,
+                    info["d"], info["frames"], secs, (info["w"], info["h"]), box)
 
 
 def _discard(path: str) -> None:
@@ -176,13 +180,15 @@ def _capture(sync_playwright, url, init, scale, fps, fmt, out, t, left, log, blo
             page.wait_for_function("window.__mp && window.__mp.ready", timeout=left() * 1000)
             info = page.evaluate("""async () => { await window.__mp.ready;
                 return { w: __mp.width, h: __mp.height, d: __mp.duration, a: __mp.aspect,
-                         tl: window.__timelines[__mp.id].duration() }; }""")
+                         tl: window.__timelines[__mp.id].duration(), b: __mp.bounds }; }""")
             if errors:
                 raise RenderError(f"{t.id}: page error: {errors[0]}")
             w, h, dur = int(info["w"]), int(info["h"]), float(info["d"])
             page.set_viewport_size({"width": w, "height": h})
             frames = max(1, round(dur * fps))
-            log(f"motion pack: rendering {t.id} {info['a']} {round(w * scale)}x{round(h * scale)} "
+            box = _box(info.get("b"), w, h, scale)
+            clip = None if box == (0, 0, w, h) else dict(zip(("x", "y", "width", "height"), box))
+            log(f"motion pack: rendering {t.id} {info['a']} {round(box[2] * scale)}x{round(box[3] * scale)} "
                 f"{frames} frames @ {fps}fps")
 
             ff = subprocess.Popen(_ffmpeg_cmd(fmt, fps, out), stdin=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -191,7 +197,7 @@ def _capture(sync_playwright, url, init, scale, fps, fmt, out, t, left, log, blo
             for i in range(frames):
                 left()
                 page.evaluate("t => window.__mp.seek(t)", i / fps)
-                png = page.screenshot(type="png", omit_background=True, timeout=left() * 1000)
+                png = page.screenshot(type="png", omit_background=True, clip=clip, timeout=left() * 1000)
                 try:
                     ff.stdin.write(png)
                 except BrokenPipeError:
@@ -209,4 +215,19 @@ def _capture(sync_playwright, url, init, scale, fps, fmt, out, t, left, log, blo
                     ff.stdin.close()
                 except Exception:  # noqa: BLE001
                     pass
-    return {"ff": ff, "a": info["a"], "w": w, "h": h, "d": dur, "frames": frames}
+    return {"ff": ff, "a": info["a"], "w": w, "h": h, "d": dur, "frames": frames, "box": box}
+
+
+def _box(b, w, h, scale) -> tuple:
+    """The strip to capture: the page's own bounds, clamped to the frame. The whole frame when the
+    page gives none. (The encoder pads odd pixel sizes with transparent pixels.)"""
+    if not isinstance(b, dict):
+        return (0, 0, w, h)
+    try:
+        x, y = max(0, int(b["x"])), max(0, int(b["y"]))
+        bw, bh = min(w - x, int(b["w"])), min(h - y, int(b["h"]))
+    except (KeyError, TypeError, ValueError):
+        return (0, 0, w, h)
+    if bw < 16 or bh < 16:
+        return (0, 0, w, h)
+    return (x, y, bw, bh)

@@ -10,8 +10,9 @@ phase, behind `MOTION_PACK_ENABLED` (off by default).
 - Phase 2: renderer (`render.py`) and ffmpeg overlay (`composite.py`), proven with #10 Name Tag.
 - Phase 3: #02–#12 render and composite on 9:16 and 16:9 test clips; inputs are checked
   (`templates.clean_params`).
-- Still to come: #01 Karaoke captions from the existing word timestamps (Phase 4), and the
-  worker hook behind `MOTION_PACK_ENABLED` (Phase 5).
+- Phase 4: #01 Karaoke captions for a whole video, from the existing word timestamps
+  (`karaoke.py`).
+- Still to come: the worker hook behind `MOTION_PACK_ENABLED` (Phase 5).
 
 ## Render and composite
 
@@ -61,7 +62,7 @@ previews/05-stats-bento.html?p={"stats":[{"label":"Clients","value":420}]}
 
 | # | File | Default size | Main inputs |
 |---|------|--------------|-------------|
-| 01 | `01-karaoke-captions.html` | 9:16 | `text` or `words` [{w, s, e}], `highlight`, `textColor`, `outline`, `position` |
+| 01 | `01-karaoke-captions.html` | 9:16 | `text` or `words` [{w, s, e, g}], `highlight`, `textColor`, `outline`, `position` |
 | 02 | `02-follow-button.html` | 4:5 | `label`, `done`, `accent` |
 | 03 | `03-title-slam.html` | 4:5 | `words` (1–4), `ink`, `accent`, `paper` |
 | 04 | `04-creator-card.html` | 4:5 | `handle`, `followers`, `followersLabel`, `label`, `accent` |
@@ -99,6 +100,29 @@ and #11's outline gets thicker with a light edge, so both read on any footage.
 Measured render plus overlay time for one 4-second graphic on an 8-second 1080p clip (this
 sandbox, software rendering): 20–45 s. Slowest: #04 Creator card and #06 Now playing (3D turn,
 glass), #09 Timeline edit.
+
+## #01 Karaoke captions on a finished video
+
+`karaoke.plan(output, work_dir, duration, (w, h))` builds the spec; `apply()` renders it.
+It only reads what the pipeline already wrote and changes none of it:
+
+- **Words:** `mg.words.json` (the editor's copy) if present, else the newest `*.words.json` in
+  the job folder. Both are timed to the take that was edited.
+- **Cuts:** `<output>.edl.json` → `cuts_source_s`. Word times are moved onto the finished
+  video's timeline the same way the editor's own time map does (a test checks they agree);
+  words inside a cut are dropped. No edit list (the effects engine): times are used as they are.
+- **Phrases:** at most 3 words, a new phrase after a 0.45 s pause, after `.`/`!`/`?`/`,`, or
+  when a phrase would run past 1.8 s. Each phrase shows on its own, the yellow box jumping word
+  to word as it's spoken.
+- **Stays out of the way:** no phrase during scenes marked to hide captions (end cards, calls to
+  action) or while a graphic sits in the caption band.
+- **One caption system at a time:** karaoke is refused unless the job's captions style is
+  `none`, so it never stacks on the house captions.
+
+The page reports the strip it draws in (`__mp.bounds`), so the renderer captures only that
+strip (1080×560 instead of 1080×1920) and the overlay puts it back in place. An 18-second video
+took about 33 s to render here. Long words shrink to fit the width, and a phrase never wraps past
+two lines.
 
 ## How a template works
 
