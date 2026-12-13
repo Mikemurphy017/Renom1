@@ -35,7 +35,7 @@ def main(argv=None) -> int:
     r.add_argument("--aspect")
     r.add_argument("--scale", type=float, default=1.0)
     r.add_argument("--fps", type=int, default=30)
-    r.add_argument("--bg", default="none")
+    r.add_argument("--bg", choices=["none", "scene"])
     r.add_argument("--param", action="append")
     a = sub.add_parser("apply")
     a.add_argument("src")

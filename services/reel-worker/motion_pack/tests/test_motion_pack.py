@@ -56,6 +56,33 @@ class CatalogTests(unittest.TestCase):
                 self.assertNotIn(bad, src.replace("http://www.w3.org/2000/svg", ""), f"{t.file}: {bad}")
 
 
+class ParamTests(unittest.TestCase):
+    def test_every_graphic_has_an_input_list(self):
+        self.assertEqual(set(T.PARAMS), set(T.TEMPLATES))
+
+    def test_unknown_inputs_dropped_and_text_trimmed(self):
+        out = T.clean_params("name-tag", {"name": "A" * 500, "onload": "x", "accent": "#fff", "aspect": "9:16"})
+        self.assertEqual(set(out), {"name", "accent", "aspect"})
+        self.assertEqual(len(out["name"]), T.MAX_TEXT)
+
+    def test_bad_values_refused(self):
+        for tid, params in [("name-tag", {"accent": "red;}"}), ("name-tag", {"avatar": "https://example.com/a.png"}),
+                            ("name-tag", {"avatar": "relative/a.png"}), ("title-slam", {"words": "SAVE"}),
+                            ("stats-bento", {"stats": [1, 2]}), ("name-tag", {"aspect": "2:1"}),
+                            ("now-playing", {"elapsed": "nan"})]:
+            with self.assertRaises(T.ParamError, msg=f"{tid} {params}"):
+                T.clean_params(tid, params)
+
+    def test_local_image_becomes_file_url(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "me photo.png")
+            open(p, "wb").close()
+            self.assertEqual(T.clean_params("name-tag", {"avatar": p})["avatar"], "file://" + p.replace(" ", "%20"))
+        finally:
+            shutil.rmtree(d)
+
+
 class CompositePlanTests(unittest.TestCase):
     def test_plan_size(self):
         self.assertEqual(C.plan_size(C.VideoInfo(1080, 1920, 10, 30, True)), ("9:16", 1.0))

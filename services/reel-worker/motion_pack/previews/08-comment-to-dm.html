@@ -87,8 +87,11 @@ MP.define({
     else { a0 = [c1.x + 190, c1.y + c1.h + 28]; a1 = [c2.x - 28, c2.y + 190]; }
     var mid = ctx.wide ? [(a0[0] + a1[0]) / 2, a0[1] - 120] : [a0[0] - 150, a1[1] + 10];
     var d = "M" + a0[0] * k + "," + a0[1] * k + " Q" + mid[0] * k + "," + mid[1] * k + " " + a1[0] * k + "," + a1[1] * k;
-    svg.innerHTML = '<path class="ar" d="' + d + '" fill="none" stroke="#101318" stroke-width="' + 5 * k +
-      '" stroke-linecap="round" stroke-dasharray="1 ' + 14 * k + '"/><path class="ah" fill="none" stroke="#101318" stroke-width="' + 5 * k +
+    // Over a video (no backdrop) the arrow is white with a soft dark edge so it reads on any footage.
+    var overVideo = ctx.bg === "none", ink = overVideo ? "#ffffff" : "#101318", sw = (overVideo ? 7 : 5) * k;
+    if (overVideo) svg.style.filter = "drop-shadow(0 0 " + 3 * k + "px rgba(0,0,0,.55))";
+    svg.innerHTML = '<path class="ar" d="' + d + '" fill="none" stroke="' + ink + '" stroke-width="' + sw +
+      '" stroke-linecap="round" stroke-dasharray="1 ' + 14 * k + '"/><path class="ah" fill="none" stroke="' + ink + '" stroke-width="' + sw +
       '" stroke-linecap="round" stroke-linejoin="round"/>';
     var ar = svg.querySelector(".ar"), ah = svg.querySelector(".ah"), L = ar.getTotalLength();
     // Arrow head aligned with the curve's end tangent.

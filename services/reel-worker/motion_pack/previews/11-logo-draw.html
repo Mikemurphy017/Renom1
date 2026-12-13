@@ -48,7 +48,9 @@ MP.define({
     var sw = (gw + pad * 2) * scale, sh = (cap + pad * 2) * scale;
     svg.setAttribute("width", sw); svg.setAttribute("height", sh);
     svg.style.left = (W - sw) / 2 + "px"; svg.style.top = (H - sh) / 2 + "px";
-    var stroke = 7 * u / scale;
+    // Over a video (no paper) the line is thicker with a light edge so it reads on any footage.
+    var overVideo = ctx.bg === "none", stroke = (overVideo ? 12 : 7) * u / scale;
+    if (overVideo) svg.style.filter = "drop-shadow(0 0 " + 2 * u + "px rgba(255,255,255,.95)) drop-shadow(0 " + 4 * u + "px " + 14 * u + "px rgba(0,0,0,.35))";
     svg.innerHTML = '<defs><linearGradient id="ldg" x1="0" y1="' + (-cap) + '" x2="' + gw + '" y2="0" gradientUnits="userSpaceOnUse">' +
       '<stop offset="0" stop-color="' + p.from + '"/><stop offset="1" stop-color="' + p.to + '"/></linearGradient></defs>' +
       '<g class="grp"><path class="fill" d="' + d + '" fill="url(#ldg)" fill-rule="nonzero"/>' +

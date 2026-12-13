@@ -6,9 +6,12 @@ phase, behind `MOTION_PACK_ENABLED` (off by default).
 
 ## Status
 
-Phase 1: standalone HTML previews. Phase 2: renderer (`render.py`) and ffmpeg overlay
-(`composite.py`), proven with #10 Name Tag. Not wired into the worker yet (Phase 5, behind
-`MOTION_PACK_ENABLED`).
+- Phase 1: standalone HTML previews.
+- Phase 2: renderer (`render.py`) and ffmpeg overlay (`composite.py`), proven with #10 Name Tag.
+- Phase 3: #02–#12 render and composite on 9:16 and 16:9 test clips; inputs are checked
+  (`templates.clean_params`).
+- Still to come: #01 Karaoke captions from the existing word timestamps (Phase 4), and the
+  worker hook behind `MOTION_PACK_ENABLED` (Phase 5).
 
 ## Render and composite
 
@@ -80,7 +83,22 @@ Inputs every graphic accepts:
 - `duration`: length in seconds; the default is 4.
 
 Defaults are neutral and advisor-safe: no platform names or logos, and placeholder names.
-An `avatar` or `cover` image must be the customer's own.
+An `avatar` or `cover` image must be the customer's own, and must already be a local file (or a
+`data:` image): web addresses are refused.
+
+Inputs are checked before they reach the page (`templates.PARAMS`): anything a graphic doesn't
+list is dropped, text is cut to 120 characters, colours must be `#rgb`/`#rrggbb`, and lists hold
+at most 12 items. A bad value raises `ParamError`.
+
+### On video
+
+Rendered with `bg` left out, every graphic is transparent except #03 Title slam, which brings
+its own paper backdrop and fills the frame for its 4 seconds. Over video, #08's arrow turns white
+and #11's outline gets thicker with a light edge, so both read on any footage.
+
+Measured render plus overlay time for one 4-second graphic on an 8-second 1080p clip (this
+sandbox, software rendering): 20–45 s. Slowest: #04 Creator card and #06 Now playing (3D turn,
+glass), #09 Timeline edit.
 
 ## How a template works
 
@@ -119,6 +137,7 @@ Everything loads from `previews/lib/`: no CDNs, no web fonts and no outside APIs
   from the video, so the frosted cards (#02, #06, #10) use a tinted panel instead. That keeps
   them readable on any footage.
 - **#08 uses ↓ instead of 👇.** The worker image has no emoji font.
-- **Some frames can differ by a pixel or two between renders.** Large soft shadows can come
-  out a few levels different. Chrome's deterministic raster settings remove nearly all of it;
-  Phase 2 will pin these settings in the renderer.
+- **A frame can differ very slightly between two renders.** The renderer pins Chrome's
+  repeatable-raster settings, which leaves only large soft shadows: two back-to-back 4:5 renders
+  differed in one frame of #12 (window glow while it slides in, at most 21/255) and three
+  frames of #08 (33 pixels, at most 7/255). This can't be seen in playback.

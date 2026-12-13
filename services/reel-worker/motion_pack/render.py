@@ -76,7 +76,7 @@ def _ffmpeg_cmd(fmt: str, fps: int, out: str) -> list[str]:
 
 
 def render(template: str, out: str, params: dict | None = None, aspect: str | None = None,
-           scale: float = 1.0, fps: int = 30, duration: float | None = None, bg: str = "none",
+           scale: float = 1.0, fps: int = 30, duration: float | None = None, bg: str | None = None,
            fmt: str | None = None, time_limit: float = DEFAULT_TIME_LIMIT,
            log: Callable[[str], None] | None = None) -> Rendered:
     """Render `template` to `out` (.mov ProRes 4444 by default, .webm VP9+alpha).
@@ -84,7 +84,8 @@ def render(template: str, out: str, params: dict | None = None, aspect: str | No
     params    inputs for the graphic (name, title, colours...); see README for each one.
     aspect    "9:16" | "4:5" | "1:1" | "16:9" (default: the graphic's own).
     scale     pixel multiplier on the layout size (1080-based); 2 gives a crisp 4K-ready render.
-    bg        "none" (transparent, for overlays) or "scene" (the preview backdrop).
+    bg        "none" (transparent) or "scene" (the preview backdrop). Default: the graphic's own
+              render setting (transparent for all but #03 Title slam, which is a full-frame card).
     """
     from playwright.sync_api import sync_playwright  # imported late: only the motion pack needs it
 
@@ -98,8 +99,9 @@ def render(template: str, out: str, params: dict | None = None, aspect: str | No
     if not 1 <= fps <= 60:
         raise RenderError("fps must be 1..60")
 
-    page_params = dict(params or {})
-    page_params["bg"] = bg
+    page_params = T.clean_params(t, params)
+    if bg:
+        page_params["bg"] = bg
     if aspect:
         page_params["aspect"] = aspect
     if duration:
