@@ -1,0 +1,125 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stats bento</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .sb-grid { position: absolute; }
+  .sb-tile { position: absolute; border-radius: calc(var(--u) * 36px); overflow: hidden;
+             background: linear-gradient(180deg, #16181f, #101217); border: calc(var(--u) * 1.5px) solid #23262f;
+             box-shadow: 0 calc(var(--u) * 20px) calc(var(--u) * 50px) rgba(0,0,0,.45), inset 0 calc(var(--u) * 1.5px) 0 rgba(255,255,255,.05); }
+  .sb-label { position: absolute; font: 500 calc(var(--u) * 30px)/1 "Inter"; color: #8b90a0; letter-spacing: .01em; }
+  .sb-num { position: absolute; font-family: "Inter Display"; font-weight: 700; color: #fff; letter-spacing: -.03em;
+            font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+  .sb-delta { position: absolute; font: 600 calc(var(--u) * 24px)/1 "Inter"; color: var(--sb-accent);
+              padding: calc(var(--u) * 9px) calc(var(--u) * 14px); border-radius: 999px; background: var(--sb-accent-bg); }
+  .sb-chart { position: absolute; overflow: visible; }
+  .sb-dot { position: absolute; width: 0; height: 0; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 05 Stats bento (dark dashboard). Inputs: stats [{label, value, delta}] (first is the big tile),
+   accent, series (optional numbers for the chart). Numbers count up from 0. */
+MP.define({
+  id: "stats-bento", title: "05 Stats bento", aspect: "4:5", duration: 4, seed: 11,
+  fonts: ['700 40px "Inter Display"', '500 20px "Inter"', '600 20px "Inter"'],
+  params: {
+    stats: [{ label: "Views", value: 1240000, delta: "+38%" }, { label: "Saves", value: 18400 },
+            { label: "Shares", value: 6200 }, { label: "Follows", value: 3100 }],
+    accent: "#4ADE80", series: null,
+  },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    var sc = MP.el("div", "mp-scene", ctx.stage); sc.style.background = "radial-gradient(90% 70% at 50% 0%, #141821, #060709 70%)";
+    var st = ctx.stage.style; st.setProperty("--sb-accent", p.accent); st.setProperty("--sb-accent-bg", p.accent + "1f");
+    var stats = p.stats.slice(0, 4);
+
+    // Compact for big totals (1.24M, 18.4K), exact with commas below 10,000.
+    function fmt(n, target) {
+      if (target >= 1e4 && n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "M";
+      if (target >= 1e4 && n >= 1e4) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, "") + "K";
+      return Math.round(n).toLocaleString("en-US");
+    }
+
+    // Layout: wide -> big tile left, three stacked right. Otherwise big on top, three in a row.
+    var gap = 22 * u, GW, GH, tiles = [];
+    if (ctx.wide) {
+      GW = W * 0.8; GH = H * 0.74;
+      var bw = GW * 0.6, sw = GW - bw - gap, sh = (GH - gap * 2) / 3;
+      tiles.push({ x: 0, y: 0, w: bw, h: GH });
+      for (var i = 0; i < 3; i++) tiles.push({ x: bw + gap, y: i * (sh + gap), w: sw, h: sh });
+    } else {
+      GW = W * 0.86; var smallH = GW * 0.34;
+      var bigH = Math.min(GW * 0.78, H * 0.62 - smallH);
+      GH = bigH + gap + smallH;
+      var w3 = (GW - gap * 2) / 3;
+      tiles.push({ x: 0, y: 0, w: GW, h: bigH });
+      for (var j = 0; j < 3; j++) tiles.push({ x: j * (w3 + gap), y: bigH + gap, w: w3, h: smallH });
+    }
+    var grid = MP.el("div", "sb-grid", ctx.stage);
+    grid.style.left = (W - GW) / 2 + "px"; grid.style.top = (H - GH) / 2 + "px";
+
+    stats.forEach(function (s, i) {
+      var r = tiles[i], big = i === 0, pad = (big ? 44 : 30) * u;
+      var t = MP.el("div", "sb-tile", grid);
+      t.style.left = r.x + "px"; t.style.top = r.y + "px"; t.style.width = r.w + "px"; t.style.height = r.h + "px";
+      var lab = MP.el("div", "sb-label", t, MP.esc(s.label)); lab.style.left = pad + "px"; lab.style.top = pad + "px";
+      if (!big) lab.style.fontSize = 26 * u + "px";
+      var num = MP.el("div", "sb-num", t, fmt(s.value, s.value));
+      var nfs = big ? 128 * u : Math.min(64 * u, r.w * 0.22);
+      num.style.fontSize = nfs + "px"; num.style.left = pad + "px";
+      num.style.top = (big ? pad + 52 * u : r.h - pad - nfs) + "px";
+      var room = r.w - pad * 2; if (num.offsetWidth > room) num.style.fontSize = nfs * room / num.offsetWidth + "px";
+      num.textContent = fmt(0, s.value);
+      if (s.delta) { var d = MP.el("div", "sb-delta", t, MP.esc(s.delta)); d.style.right = pad + "px"; d.style.top = pad - 8 * u + "px"; }
+
+      var t0 = 0.2 + i * 0.32;
+      tl.fromTo(t, { opacity: 0, y: 40 * u, scale: 0.92 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "back.out(1.5)" }, t0);
+      var o = { n: 0 };
+      tl.to(o, { n: s.value, duration: big ? 1.8 : 1.3, ease: "power3.out",
+        onUpdate: function () { num.textContent = fmt(o.n, s.value); } }, t0 + 0.15);
+
+      if (big) {
+        var cw = r.w - pad * 2, chh = r.h - (pad + 52 * u + 128 * u + 40 * u) - pad;
+        var series = Array.isArray(p.series) && p.series.length > 1 ? p.series : (function () {
+          var a = [], v = 0.15; for (var k = 0; k < 12; k++) { v += 0.06 + (ctx.rand() - 0.5) * 0.12; a.push(v); }
+          return a;
+        })();
+        var mn = Math.min.apply(null, series), mx = Math.max.apply(null, series);
+        var pts = series.map(function (v, k) {
+          return [k / (series.length - 1) * cw, chh - (v - mn) / ((mx - mn) || 1) * chh * 0.9 - chh * 0.05];
+        });
+        var dpath = pts.map(function (q, k) {
+          if (!k) return "M" + q[0] + "," + q[1];
+          var pr = pts[k - 1], mxp = (pr[0] + q[0]) / 2;
+          return "C" + mxp + "," + pr[1] + " " + mxp + "," + q[1] + " " + q[0] + "," + q[1];
+        }).join("");
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("class", "sb-chart"); svg.setAttribute("width", cw); svg.setAttribute("height", chh);
+        svg.style.left = pad + "px"; svg.style.top = r.h - pad - chh + "px";
+        svg.innerHTML = '<defs><linearGradient id="sbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + p.accent +
+          '" stop-opacity=".35"/><stop offset="1" stop-color="' + p.accent + '" stop-opacity="0"/></linearGradient>' +
+          '<clipPath id="sbc"><rect width="0" height="' + chh + '"/></clipPath></defs>' +
+          '<path d="' + dpath + "L" + cw + "," + chh + "L0," + chh + 'Z" fill="url(#sbg)" clip-path="url(#sbc)"/>' +
+          '<path class="ln" d="' + dpath + '" fill="none" stroke="' + p.accent + '" stroke-width="' + 6 * u +
+          '" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '<circle class="hd" r="' + 11 * u + '" fill="' + p.accent + '" stroke="#0f1116" stroke-width="' + 5 * u + '"/>';
+        t.appendChild(svg);
+        var ln = svg.querySelector(".ln"), L = ln.getTotalLength(), clip = svg.querySelector("#sbc rect"), hd = svg.querySelector(".hd");
+        gsap.set(ln, { strokeDasharray: L, strokeDashoffset: L });
+        gsap.set(hd, { opacity: 0 });
+        var dr = { f: 0 };
+        tl.to(dr, { f: 1, duration: 1.7, ease: "power2.inOut", onUpdate: function () {
+          ln.style.strokeDashoffset = L * (1 - dr.f);
+          var pt = ln.getPointAtLength(L * dr.f);
+          hd.setAttribute("cx", pt.x); hd.setAttribute("cy", pt.y);
+          clip.setAttribute("width", pt.x);
+          hd.style.opacity = dr.f > 0.01 ? 1 : 0;
+        } }, t0 + 0.35);
+      }
+    });
+    tl.to(grid, { opacity: 0, y: -24 * u, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

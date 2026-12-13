@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terminal build</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .tb-win { position: absolute; border-radius: calc(var(--k) * 26px); overflow: hidden; background: #0d0e12;
+            border: calc(var(--k) * 1.5px) solid #2a2b33;
+            box-shadow: 0 calc(var(--u) * 40px) calc(var(--u) * 100px) rgba(0,0,0,.6), 0 0 calc(var(--u) * 120px) var(--tb-glow); }
+  .tb-top { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--k) * 64px); background: #15161c; border-bottom: calc(var(--k) * 1.5px) solid #24252d; }
+  .tb-top i { position: absolute; top: calc(var(--k) * 24px); width: calc(var(--k) * 16px); height: calc(var(--k) * 16px); border-radius: 50%; }
+  .tb-tt { position: absolute; left: 0; right: 0; top: calc(var(--k) * 22px); text-align: center; font: 500 calc(var(--k) * 21px)/1 "Inter"; color: #8b8e9c; }
+  .tb-accent { position: absolute; left: 0; right: 0; top: calc(var(--k) * 64px); height: calc(var(--k) * 3px); background: linear-gradient(90deg, transparent, var(--tb-accent), transparent); }
+  .tb-body { position: absolute; left: calc(var(--k) * 48px); right: calc(var(--k) * 48px); top: calc(var(--k) * 110px);
+             font: 600 calc(var(--k) * 38px)/1.5 "Plex Mono", "Inter", monospace; color: #e8e9ee; }
+  .tb-row { position: relative; white-space: pre; height: 1.5em; }
+  .tb-p { color: var(--tb-accent); }
+  .tb-caret { display: inline-block; width: .58em; height: 1.05em; vertical-align: -.2em; background: var(--tb-accent); }
+  .tb-dim { color: #8b8e9c; }
+  .tb-spin { display: inline-block; position: relative; width: .8em; height: .8em; vertical-align: -.08em; margin-right: .55em;
+             border-radius: 50%; border: .12em solid rgba(255,255,255,.14); border-top-color: var(--tb-accent); }
+  .tb-ok { display: inline-block; width: .8em; margin-right: .55em; color: var(--tb-ok); text-align: center; }
+  .tb-done { color: var(--tb-ok); }
+  .tb-bar { display: inline-block; position: relative; width: 6em; height: .32em; margin-left: .7em; vertical-align: .18em;
+            border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .tb-bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--tb-accent); transform-origin: 0 50%; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 12 Terminal build. A command types out, two working steps spin then tick, and a done line
+   lands. No product names. Inputs: command, steps (2-3), done, title, accent, ok. */
+MP.define({
+  id: "terminal-build", title: "12 Terminal build", aspect: "4:5", duration: 4,
+  fonts: ['600 40px "Plex Mono"', '500 20px "Inter"'],
+  params: { command: "make my intro video", steps: ["Writing scene.html", "Rendering 1080p"], done: "Done · intro.mp4",
+            title: "~/projects — zsh", accent: "#FF8A3D", ok: "#4ADE80" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    MP.blurScene(ctx, ["#3a1f10", "#1b1b2a", "#2a1408"], "#07070a", { opacity: 0.8 });
+    var st = ctx.stage.style;
+    st.setProperty("--tb-accent", p.accent); st.setProperty("--tb-ok", p.ok); st.setProperty("--tb-glow", p.accent + "22");
+
+    var steps = (p.steps || []).slice(0, 3);
+    // Fit the longest line, then size the window to the rows (design units, scaled by k).
+    var longest = [p.command].concat(steps, [p.done]).reduce(function (a, b) { return String(b).length > a ? String(b).length : a; }, 0);
+    var DW = 1000, fsD = Math.min(52, (DW - 96) / ((longest + 6) * 0.6));
+    var DH = 110 + (3 + steps.length) * fsD * 1.5 + 80;
+    var k = Math.min(W * (ctx.wide ? 0.62 : 0.88) / DW, H * 0.8 / DH);
+    ctx.stage.style.setProperty("--k", k);
+    var win = MP.el("div", "tb-win", ctx.stage);
+    win.style.width = DW * k + "px"; win.style.height = DH * k + "px";
+    win.style.left = (W - DW * k) / 2 + "px"; win.style.top = (H - DH * k) / 2 + "px";
+    var top = MP.el("div", "tb-top", win);
+    ["#ff5f57", "#febc2e", "#28c840"].forEach(function (c, i) { var d = MP.el("i", "", top); d.style.left = (24 + i * 28) * k + "px"; d.style.background = c; });
+    MP.el("div", "tb-tt", top, MP.esc(p.title));
+    MP.el("div", "tb-accent", win);
+    var body = MP.el("div", "tb-body", win);
+
+    body.style.fontSize = fsD * k + "px";
+
+    var r0 = MP.el("div", "tb-row", body, '<span class="tb-p">&gt; </span><span class="cmd"></span><i class="tb-caret"></i>');
+    var cmd = r0.querySelector(".cmd"), caret = r0.querySelector(".tb-caret");
+    MP.el("div", "tb-row", body, " ");
+    var rows = steps.map(function (s) {
+      var r = MP.el("div", "tb-row", body, '<span class="tb-spin"></span><span class="tb-ok">✓</span><span class="lab">' + MP.esc(s) + '</span>' +
+        '<span class="tb-dim pct"></span>');
+      return r;
+    });
+    var fin = MP.el("div", "tb-row tb-done", body, '<span class="tb-ok">✓</span>' + MP.esc(p.done));
+
+    rows.forEach(function (r) { gsap.set(r, { opacity: 0 }); gsap.set(r.querySelector(".tb-ok"), { display: "none" }); });
+    gsap.set(fin, { opacity: 0 });
+
+    tl.fromTo(win, { opacity: 0, y: 50 * u, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.5, ease: "power3.out" }, 0.05);
+    // Caret blink while idle, then typing.
+    var full = String(p.command), ty = { n: 0 }, t0 = 0.55, tdur = Math.min(1.0, full.length * 0.05);
+    tl.to(caret, { keyframes: [{ opacity: 0, duration: 0.01 }, { opacity: 0, duration: 0.2 }, { opacity: 1, duration: 0.01 }] }, 0.3);
+    tl.to(ty, { n: full.length, duration: tdur, ease: "none", onUpdate: function () { cmd.textContent = full.slice(0, Math.round(ty.n)); } }, t0);
+    tl.to(caret, { opacity: 0, duration: 0.01 }, t0 + tdur + 0.15);
+
+    var t = t0 + tdur + 0.25, each = Math.max(0.45, (ctx.duration - 0.6 - t - 0.35) / Math.max(1, steps.length));
+    rows.forEach(function (r, i) {
+      var spin = r.querySelector(".tb-spin"), ok = r.querySelector(".tb-ok"), pct = r.querySelector(".pct");
+      tl.fromTo(r, { opacity: 0, x: -14 * k }, { opacity: 1, x: 0, duration: 0.2, ease: "power2.out" }, t);
+      tl.to(spin, { rotation: 360 * Math.ceil(each / 0.6), duration: each, ease: "none" }, t);
+      if (i === rows.length - 1) {
+        var pc = { v: 0 };
+        tl.to(pc, { v: 100, duration: each * 0.92, ease: "power1.inOut", onUpdate: function () { pct.textContent = "  " + Math.round(pc.v) + "%"; } }, t);
+      }
+      tl.set(spin, { display: "none" }, t + each);
+      tl.set(ok, { display: "inline-block" }, t + each);
+      tl.fromTo(ok, { scale: 0.4 }, { scale: 1, duration: 0.25, ease: "back.out(3)", immediateRender: false }, t + each);
+      if (i < rows.length - 1) t += each * 0.55; else t += each;
+    });
+    tl.fromTo(fin, { opacity: 0, y: 10 * k }, { opacity: 1, y: 0, duration: 0.3, ease: "back.out(2)" }, t + 0.05);
+    tl.to(win, { opacity: 0, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

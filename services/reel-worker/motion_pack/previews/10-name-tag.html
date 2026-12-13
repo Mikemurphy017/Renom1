@@ -1,0 +1,77 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Name tag</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .nt-card { position: absolute; border-radius: 999px; display: flex; align-items: center; }
+  .nt-av { position: absolute; border-radius: 50%; display: flex; align-items: center; justify-content: center; overflow: hidden;
+           font-family: "Inter Display"; font-weight: 700; color: #fff;
+           box-shadow: 0 0 0 calc(var(--u) * 4px) var(--nt-accent); }
+  .nt-av img { width: 100%; height: 100%; object-fit: cover; }
+  .nt-name { position: absolute; font-family: "Inter Display"; font-weight: 700; color: #fff; letter-spacing: -.02em; white-space: nowrap;
+             text-shadow: 0 calc(var(--u) * 2px) calc(var(--u) * 10px) rgba(0,0,0,.25); }
+  .nt-caret { display: inline-block; width: .07em; height: .9em; margin-left: .05em; vertical-align: -.08em; background: var(--nt-accent); }
+  .nt-title { position: absolute; font: 500 1px/1 "Inter"; color: rgba(255,255,255,.82); white-space: nowrap; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 10 Name tag (glass lower third). Inputs: name, title, avatar (optional image URL: the
+   customer's own photo only), initials (fallback), accent. */
+MP.define({
+  id: "name-tag", title: "10 Name tag", aspect: "16:9", duration: 4,
+  fonts: ['700 40px "Inter Display"', '500 20px "Inter"'],
+  params: { name: "Alex Morgan", title: "Financial Advisor", avatar: "", initials: "", accent: "#F5B342", avatarColor: "#C9733F" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    MP.blurScene(ctx, ["#c9733f", "#7a3b2a", "#e0a15a", "#3a2a2a"], "#1a110d", { opacity: 0.85 });
+    ctx.stage.style.setProperty("--nt-accent", p.accent);
+
+    var hgt = (ctx.wide ? 184 : 176) * u, av = hgt - 36 * u, nfs = (ctx.wide ? 54 : 56) * u, tfs = (ctx.wide ? 30 : 32) * u;
+    var card = MP.el("div", "nt-card glass", ctx.stage);
+    var avatar = MP.el("div", "nt-av", card);
+    avatar.style.width = avatar.style.height = av + "px"; avatar.style.left = avatar.style.top = 18 * u + "px";
+    if (p.avatar) { var img = MP.el("img", "", avatar); img.src = p.avatar; img.alt = ""; }
+    else {
+      var ini = p.initials || String(p.name).split(/\s+/).map(function (w) { return w.charAt(0); }).join("").slice(0, 2).toUpperCase();
+      avatar.textContent = ini; avatar.style.fontSize = av * 0.38 + "px";
+      avatar.style.background = "linear-gradient(135deg," + p.avatarColor + ", #3b2418)";
+    }
+    var tx = 18 * u + av + 30 * u;
+    var name = MP.el("div", "nt-name", card); name.style.fontSize = nfs + "px"; name.style.left = tx + "px";
+    var title = MP.el("div", "nt-title", card, MP.esc(p.title)); title.style.fontSize = tfs + "px"; title.style.left = tx + "px";
+
+    // Measure the final width with the full name, then start empty.
+    name.textContent = p.name;
+    var maxText = W * (ctx.vertical ? 0.86 : 0.62) - tx - 50 * u;
+    var nw = name.offsetWidth; if (nw > maxText) { nfs *= maxText / nw; name.style.fontSize = nfs + "px"; nw = name.offsetWidth; }
+    var tw = title.offsetWidth; if (tw > maxText) { title.style.fontSize = tfs * maxText / tw + "px"; tw = title.offsetWidth; }
+    var cw = tx + Math.max(nw, tw) + 56 * u;
+    card.style.width = cw + "px"; card.style.height = hgt + "px";
+    // Centre the two lines in the card.
+    var blockH = nfs * 1.0 + 12 * u + tfs, top = (hgt - blockH) / 2 - nfs * 0.06;
+    name.style.top = top + "px"; title.style.top = top + nfs + 12 * u + "px";
+
+    // Placement: lower-left; on tall frames it sits above the caption band.
+    var x = W * (ctx.vertical ? 0.07 : 0.055), y = ctx.vertical ? H * 0.6 : H * 0.9 - hgt;
+    if (!ctx.vertical && !ctx.wide) y = H * 0.86 - hgt;
+    card.style.left = x + "px"; card.style.top = y + "px";
+
+    // In
+    tl.fromTo(card, { opacity: 0, x: -140 * u }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, 0.15);
+    tl.fromTo(avatar, { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(2.2)" }, 0.3);
+    // Typewriter name
+    var full = String(p.name), ty = { n: 0 }, typeAt = 0.65, typeDur = Math.min(1.1, 0.06 * full.length + 0.2);
+    function draw() {
+      var n = Math.round(ty.n);
+      name.innerHTML = MP.esc(full.slice(0, n)) + (n < full.length || tl.time() < typeAt + typeDur + 0.35 ? '<i class="nt-caret"></i>' : "");
+    }
+    name.textContent = "";
+    tl.to(ty, { n: full.length, duration: typeDur, ease: "none", onUpdate: draw }, typeAt);
+    tl.to({}, { duration: 0.4, onUpdate: draw }, typeAt + typeDur);
+    tl.fromTo(title, { opacity: 0, y: 10 * u }, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, typeAt + typeDur + 0.05);
+    // Out
+    tl.to(card, { opacity: 0, x: -60 * u, duration: 0.35, ease: "power2.in" }, ctx.duration - 0.38);
+  },
+});
+</script></body></html>

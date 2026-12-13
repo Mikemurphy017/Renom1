@@ -1,0 +1,118 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comment to DM</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .cd-card { position: absolute; background: #fff; border-radius: calc(var(--k) * 34px); color: #101318;
+             box-shadow: 0 calc(var(--k) * 24px) calc(var(--k) * 60px) rgba(20,30,60,.14), 0 0 0 calc(var(--k) * 1.5px) rgba(20,30,60,.06); }
+  .cd-av { position: absolute; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+           font-family: "Inter Display"; font-weight: 700; color: #fff; }
+  .cd-name { position: absolute; font: 600 calc(var(--k) * 32px)/1 "Inter"; white-space: nowrap; }
+  .cd-name span { font-weight: 400; color: #6b7280; }
+  .cd-text { position: absolute; font-family: "Inter Display"; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+  .cd-meta { position: absolute; font: 500 calc(var(--k) * 24px)/1 "Inter"; color: #8a909c; white-space: nowrap; }
+  .cd-heart { position: absolute; }
+  .cd-head { position: absolute; left: 0; right: 0; top: 0; border-bottom: calc(var(--k) * 1.5px) solid #eef0f3; }
+  .cd-bub { position: absolute; border-radius: calc(var(--k) * 34px); padding: calc(var(--k) * 22px) calc(var(--k) * 30px);
+            font: 500 calc(var(--k) * 32px)/1.2 "Inter"; white-space: nowrap; }
+  .cd-in { background: #eef0f3; color: #101318; border-bottom-left-radius: calc(var(--k) * 10px); }
+  .cd-out { background: var(--cd-accent); color: #fff; border-bottom-right-radius: calc(var(--k) * 10px); }
+  .cd-link { position: absolute; border-radius: calc(var(--k) * 26px); overflow: hidden; background: #fff;
+             box-shadow: 0 0 0 calc(var(--k) * 1.5px) #e5e7eb; }
+  .cd-thumb { position: absolute; left: 0; top: 0; bottom: 0; }
+  .cd-lt { position: absolute; font: 600 calc(var(--k) * 28px)/1.15 "Inter"; color: #101318; }
+  .cd-ld { position: absolute; font: 500 calc(var(--k) * 22px)/1 "Inter"; color: #8a909c; }
+  .cd-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 08 Comment to DM. A comment card, an arrow, then the auto-reply in a direct message.
+   No platform names or logos. Inputs: user, comment, reply, linkTitle, linkDomain, accent. */
+MP.define({
+  id: "comment-to-dm", title: "08 Comment to DM", aspect: "4:5", duration: 4,
+  fonts: ['700 40px "Inter Display"', '400 20px "Inter"', '500 20px "Inter"', '600 20px "Inter"'],
+  params: { user: "maya.creates", comment: "SEND IT", reply: "Here's your link ↓",
+            linkTitle: "Free retirement checklist", linkDomain: "yourfirm.com", accent: "#2F7BF6", avatarColor: "#F06A8A" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    var sc = MP.el("div", "mp-scene", ctx.stage);
+    sc.style.background = "radial-gradient(80% 60% at 30% 20%, #ffffff, #eef1f6 70%)";
+    ctx.stage.style.setProperty("--cd-accent", p.accent);
+
+    // Design space is 1000 x 1250 units, scaled into the frame.
+    var k = Math.min(W / 1000, H / 1250) * (ctx.wide ? 1.15 : 1);
+    ctx.stage.style.setProperty("--k", k);
+    var ox = (W - 1000 * k) / 2, oy = (H - 1250 * k) / 2;
+    if (ctx.wide) { ox = (W - 1500 * k) / 2; oy = (H - 640 * k) / 2; }
+    function place(e, x, y, w, h) { e.style.left = x * k + "px"; e.style.top = y * k + "px";
+      if (w != null) e.style.width = w * k + "px"; if (h != null) e.style.height = h * k + "px"; return e; }
+    var root = MP.el("div", "", ctx.stage); root.style.left = ox + "px"; root.style.top = oy + "px";
+    var initial = MP.esc(String(p.user).replace(/[^a-z0-9]/i, "").charAt(0).toUpperCase() || "A");
+    function avatar(parent, x, y, s) { var a = place(MP.el("div", "cd-av", parent, initial), x, y, s, s);
+      a.style.background = p.avatarColor; a.style.fontSize = s * 0.44 * k + "px"; return a; }
+
+    // Comment card
+    var c1 = { x: 60, y: 90, w: 760, h: 230 }, c2 = { x: 300, y: 500, w: 640, h: 640 };
+    if (ctx.wide) { c1 = { x: 0, y: 120, w: 700, h: 230 }; c2 = { x: 860, y: 0, w: 640, h: 640 }; }
+    var cm = place(MP.el("div", "cd-card", root), c1.x, c1.y, c1.w, c1.h);
+    avatar(cm, 40, 44, 92);
+    place(MP.el("div", "cd-name", cm, MP.esc(p.user) + " <span>commented</span>"), 156, 52);
+    var ct = place(MP.el("div", "cd-text", cm, MP.esc(p.comment)), 156, 104); ct.style.fontSize = 56 * k + "px";
+    place(MP.el("div", "cd-meta", cm, "2m&nbsp;&nbsp;·&nbsp;&nbsp;Reply"), 156, 182);
+    place(MP.el("div", "cd-heart", cm,
+      '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M12 20s-7-4.4-9.3-8.6C1 8.2 2.8 5 6 5c2 0 3.2 1.1 4 2.3C10.8 6.1 12 5 14 5c3.2 0 5 3.2 3.3 6.4C17 15.6 12 20 12 20z" fill="none" stroke="#8a909c" stroke-width="1.8"/></svg>'),
+      c1.w - 84, 92, 44, 44);
+
+    // DM card
+    var dm = place(MP.el("div", "cd-card", root), c2.x, c2.y, c2.w, c2.h);
+    var head = place(MP.el("div", "cd-head", dm), 0, 0, null, 120);
+    avatar(head, 34, 26, 68);
+    place(MP.el("div", "cd-name", head, MP.esc(p.user)), 122, 46);
+    var bin = place(MP.el("div", "cd-bub cd-in", dm, MP.esc(p.comment)), 34, 160);
+    var bout = MP.el("div", "cd-bub cd-out", dm, MP.esc(p.reply));
+    place(bout, 0, 280); bout.style.left = "auto"; bout.style.right = 34 * k + "px";
+    var link = place(MP.el("div", "cd-link", dm), 150, 400, 456, 190); link.style.left = "auto"; link.style.right = 34 * k + "px";
+    var th = place(MP.el("div", "cd-thumb", link), 0, 0, 170, null);
+    th.style.background = "linear-gradient(135deg," + p.accent + ", #8A3FFC)";
+    var lt = place(MP.el("div", "cd-lt", link, MP.esc(p.linkTitle)), 196, 44, 236); lt.style.whiteSpace = "normal";
+    place(MP.el("div", "cd-ld", link, MP.esc(p.linkDomain)), 196, 140);
+
+    // Arrow from the comment card to the DM card.
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "cd-svg"); svg.setAttribute("width", 1500 * k); svg.setAttribute("height", 1250 * k);
+    root.insertBefore(svg, dm);
+    var a0, a1;
+    if (ctx.wide) { a0 = [c1.x + c1.w + 20, c1.y + c1.h * 0.5]; a1 = [c2.x - 24, c2.y + 200]; }
+    else { a0 = [c1.x + 190, c1.y + c1.h + 28]; a1 = [c2.x - 28, c2.y + 190]; }
+    var mid = ctx.wide ? [(a0[0] + a1[0]) / 2, a0[1] - 120] : [a0[0] - 150, a1[1] + 10];
+    var d = "M" + a0[0] * k + "," + a0[1] * k + " Q" + mid[0] * k + "," + mid[1] * k + " " + a1[0] * k + "," + a1[1] * k;
+    svg.innerHTML = '<path class="ar" d="' + d + '" fill="none" stroke="#101318" stroke-width="' + 5 * k +
+      '" stroke-linecap="round" stroke-dasharray="1 ' + 14 * k + '"/><path class="ah" fill="none" stroke="#101318" stroke-width="' + 5 * k +
+      '" stroke-linecap="round" stroke-linejoin="round"/>';
+    var ar = svg.querySelector(".ar"), ah = svg.querySelector(".ah"), L = ar.getTotalLength();
+    // Arrow head aligned with the curve's end tangent.
+    var e1 = ar.getPointAtLength(L), e0 = ar.getPointAtLength(L - 2), ang = Math.atan2(e1.y - e0.y, e1.x - e0.x), hs = 26 * k;
+    function pt(a) { return (e1.x - Math.cos(ang + a) * hs) + "," + (e1.y - Math.sin(ang + a) * hs); }
+    ah.setAttribute("d", "M" + pt(0.55) + " L" + e1.x + "," + e1.y + " L" + pt(-0.55));
+    // Mask the dotted line with a growing solid stroke so it draws in.
+    svg.insertAdjacentHTML("afterbegin", '<defs><mask id="cdm" maskUnits="userSpaceOnUse"><path d="' + d +
+      '" fill="none" stroke="#fff" stroke-width="' + 20 * k + '" stroke-dasharray="' + L + '" stroke-dashoffset="' + L + '"/></mask></defs>');
+    ar.setAttribute("mask", "url(#cdm)");
+    var mk = svg.querySelector("#cdm path");
+
+    // Timeline
+    tl.fromTo(cm, { opacity: 0, x: -120 * u }, { opacity: 1, x: 0, duration: 0.6, ease: "power3.out" }, 0.1);
+    tl.fromTo(ct, { scale: 0.6, opacity: 0, transformOrigin: "0% 60%" }, { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(2.6)" }, 0.45);
+    var dr = { f: 0 };
+    gsap.set(ah, { opacity: 0 });
+    tl.to(dr, { f: 1, duration: 0.7, ease: "power2.inOut", onUpdate: function () { mk.setAttribute("stroke-dashoffset", L * (1 - dr.f)); } }, 0.95);
+    tl.to(ah, { opacity: 1, duration: 0.1 }, 1.6);
+    tl.fromTo(dm, { opacity: 0, y: 60 * u, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "power3.out" }, 1.4);
+    tl.fromTo(bin, { opacity: 0, scale: 0.7, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, 1.8);
+    tl.fromTo(bout, { opacity: 0, scale: 0.5, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(2.4)" }, 2.2);
+    tl.fromTo(link, { opacity: 0, y: 30 * k, scale: 0.9, transformOrigin: "100% 0%" }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "back.out(1.8)" }, 2.6);
+    tl.to(root, { opacity: 0, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

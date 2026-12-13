@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Title slam</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .ts-paper { background-color: var(--ts-paper);
+    background-image:
+      linear-gradient(var(--ts-grid) calc(var(--u) * 1.5px), transparent calc(var(--u) * 1.5px)),
+      linear-gradient(90deg, var(--ts-grid) calc(var(--u) * 1.5px), transparent calc(var(--u) * 1.5px));
+    background-size: calc(var(--u) * 90px) calc(var(--u) * 90px);
+    background-position: calc(var(--u) * 45px) calc(var(--u) * 45px); }
+  .ts-shake { left: 0; top: 0; width: 100%; height: 100%; }
+  .ts-block { position: absolute; }
+  .ts-word { display: block; width: max-content; font-family: "Inter Display"; font-weight: 900; color: var(--ts-ink);
+             letter-spacing: -.045em; line-height: .9; white-space: nowrap; transform-origin: 0% 60%; }
+  .ts-bar { height: calc(var(--u) * 34px); background: var(--ts-accent); transform-origin: 0 50%; margin-top: calc(var(--u) * 26px); }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 03 Title slam (Swiss poster). Inputs: words (1-4 lines), ink, accent, paper. The paper is
+   part of the design, so it stays on in render mode unless bg=none. */
+MP.define({
+  id: "title-slam", title: "03 Title slam", aspect: "4:5", duration: 4, renderBg: "scene",
+  fonts: ['900 40px "Inter Display"'],
+  params: { words: ["STOP.", "SCROLLING.", "NOW."], ink: "#111111", accent: "#E4261C", paper: "#F2EFE8" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    var words = (Array.isArray(p.words) ? p.words : String(p.words).split("|")).slice(0, 4);
+    var st = ctx.stage.style;
+    st.setProperty("--ts-ink", p.ink); st.setProperty("--ts-accent", p.accent); st.setProperty("--ts-paper", p.paper);
+    st.setProperty("--ts-grid", p.accent + "40");
+    var paper = MP.el("div", "mp-scene ts-paper", ctx.stage);
+
+    var shake = MP.el("div", "ts-shake", ctx.stage);
+    var block = MP.el("div", "ts-block", shake);
+    var spans = words.map(function (w) { return MP.el("span", "ts-word", block, MP.esc(w)); });
+    var bar = MP.el("div", "ts-bar", block);
+
+    // Fit: the longest word fills ~84% of the width, capped by height.
+    var maxW = W * 0.84;
+    block.style.fontSize = "100px";
+    var widest = Math.max.apply(null, spans.map(function (s) { return s.offsetWidth; }));
+    var fs = Math.min(100 * maxW / widest, (H * 0.62) / (words.length * 0.9), 330 * u);
+    block.style.fontSize = fs + "px";
+    block.style.left = (W - maxW) / 2 + "px";
+    block.style.top = (H - block.offsetHeight) / 2 + "px";
+    bar.style.width = spans[spans.length - 1].offsetWidth + "px";
+
+    tl.fromTo(paper, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none" }, 0);
+    spans.forEach(function (s, i) {
+      var t = 0.3 + i * 0.55;
+      gsap.set(s, { opacity: 0, scale: 2.6 });
+      tl.to(s, { opacity: 1, duration: 0.06, ease: "none" }, t);
+      tl.to(s, { scale: 1, duration: 0.24, ease: "power4.in" }, t);
+      var k = 14 * u;
+      tl.to(shake, { keyframes: [{ x: k, y: -k * 0.6, duration: 0.035 }, { x: -k * 0.8, y: k * 0.5, duration: 0.035 },
+        { x: k * 0.5, y: k * 0.3, duration: 0.035 }, { x: 0, y: 0, duration: 0.05 }], ease: "none" }, t + 0.24);
+    });
+    var tb = 0.3 + spans.length * 0.55 + 0.05;
+    gsap.set(bar, { scaleX: 0 });
+    tl.to(bar, { scaleX: 1, duration: 0.42, ease: "expo.out" }, tb);
+    tl.to(shake, { opacity: 0, duration: 0.28, ease: "power2.in" }, ctx.duration - 0.3);
+  },
+});
+</script></body></html>

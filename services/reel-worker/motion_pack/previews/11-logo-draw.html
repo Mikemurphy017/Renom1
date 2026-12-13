@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Logo draw</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .ld-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/glyphs.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 11 Logo draw (gradient line). The letter outline draws as one thin line, fills with a
+   gradient and settles with a small bounce. Inputs: letter (1-3 of A-Z, 0-9, &), from, to. */
+MP.define({
+  id: "logo-draw", title: "11 Logo draw", aspect: "1:1", duration: 4,
+  fonts: ['900 40px "Inter Display"'],
+  params: { letter: "R", from: "#2E6BFF", to: "#8A3FFC", paper: "#FFFFFF" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H, G = window.MP_GLYPHS;
+    var sc = MP.el("div", "mp-scene", ctx.stage); sc.style.background = p.paper;
+
+    var chars = String(p.letter).toUpperCase().split("").filter(function (c) { return G.g[c]; }).slice(0, 3);
+    if (!chars.length) chars = ["R"];
+    // Move a glyph path right by dx (absolute commands only: M L H V C Q Z, as fontTools writes them).
+    function shift(path, dx) {
+      var out = "", cmd = "", i = 0;
+      path.replace(/([MLHVCQZ])|(-?\d+(?:\.\d+)?)/gi, function (m, c, n) {
+        if (c) { cmd = c.toUpperCase(); i = 0; out += c; return m; }
+        var v = Number(n);
+        if (cmd === "H" || ((cmd === "M" || cmd === "L" || cmd === "C" || cmd === "Q") && i % 2 === 0)) v += dx;
+        out += (i ? " " : "") + v; i++;
+        return m;
+      });
+      return out;
+    }
+    var x = 0, d = "", track = 40;
+    chars.forEach(function (c, i) {
+      var g = G.g[c];
+      d += shift(g.d, x);
+      x += g.w + (i < chars.length - 1 ? track : 0);
+    });
+    var cap = G.cap, gw = x, pad = 120;
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "ld-svg");
+    svg.setAttribute("viewBox", (-pad) + " " + (-cap - pad) + " " + (gw + pad * 2) + " " + (cap + pad * 2));
+    // Size: the letters' cap height is ~56% of the short side, never wider than 80% of the frame.
+    var hpx = Math.min(W, H) * 0.56, scale = hpx / cap;
+    if (gw * scale > W * 0.8) scale = W * 0.8 / gw;
+    var sw = (gw + pad * 2) * scale, sh = (cap + pad * 2) * scale;
+    svg.setAttribute("width", sw); svg.setAttribute("height", sh);
+    svg.style.left = (W - sw) / 2 + "px"; svg.style.top = (H - sh) / 2 + "px";
+    var stroke = 7 * u / scale;
+    svg.innerHTML = '<defs><linearGradient id="ldg" x1="0" y1="' + (-cap) + '" x2="' + gw + '" y2="0" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0" stop-color="' + p.from + '"/><stop offset="1" stop-color="' + p.to + '"/></linearGradient></defs>' +
+      '<g class="grp"><path class="fill" d="' + d + '" fill="url(#ldg)" fill-rule="nonzero"/>' +
+      '<path class="line" d="' + d + '" fill="none" stroke="url(#ldg)" stroke-width="' + stroke + '" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle class="pen" r="' + stroke * 1.6 + '" fill="' + p.to + '"/></g>';
+    ctx.stage.appendChild(svg);
+    var line = svg.querySelector(".line"), fill = svg.querySelector(".fill"), pen = svg.querySelector(".pen"), grp = svg.querySelector(".grp");
+    var L = line.getTotalLength();
+    gsap.set(line, { strokeDasharray: L + " " + L, strokeDashoffset: L });
+    gsap.set(fill, { opacity: 0 });
+    gsap.set(pen, { opacity: 0 });
+    gsap.set(grp, { transformOrigin: "50% 100%" });
+
+    var dr = { f: 0 };
+    tl.to(dr, { f: 1, duration: 1.8, ease: "power1.inOut", onUpdate: function () {
+      line.style.strokeDashoffset = L * (1 - dr.f);
+      var q = line.getPointAtLength(L * dr.f); pen.setAttribute("cx", q.x); pen.setAttribute("cy", q.y);
+      pen.style.opacity = dr.f > 0.002 && dr.f < 0.998 ? 1 : 0;
+    } }, 0.2);
+    tl.to(fill, { opacity: 1, duration: 0.45, ease: "power2.out" }, 2.0);
+    tl.to(line, { opacity: 0, duration: 0.35, ease: "power1.out" }, 2.2);
+    tl.to(grp, { keyframes: [{ scaleY: 0.94, scaleX: 1.03, duration: 0.12, ease: "power2.out" },
+      { scaleY: 1.05, scaleX: 0.985, duration: 0.16, ease: "power2.out" },
+      { scaleY: 1, scaleX: 1, duration: 0.32, ease: "back.out(2)" }] }, 2.05);
+    tl.to(svg, { opacity: 0, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

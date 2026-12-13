@@ -1,0 +1,77 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creator card</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .cc-persp { left: 0; top: 0; width: 100%; height: 100%; perspective: calc(var(--u) * 1800px); }
+  .cc-card { position: absolute; border-radius: calc(var(--u) * 44px); overflow: hidden; transform-style: preserve-3d;
+             background:
+               radial-gradient(120% 90% at 0% 0%, rgba(255,255,255,.16), transparent 55%),
+               radial-gradient(90% 120% at 100% 100%, var(--cc-glow), transparent 60%),
+               linear-gradient(135deg, #2a2d36 0%, #14161c 55%, #0d0e12 100%);
+             border: calc(var(--u) * 2px) solid rgba(255,255,255,.16);
+             box-shadow: 0 calc(var(--u) * 50px) calc(var(--u) * 110px) rgba(0,0,0,.6),
+                         inset 0 calc(var(--u) * 2px) 0 rgba(255,255,255,.18); }
+  .cc-lines { position: absolute; inset: 0; opacity: .14;
+              background: repeating-linear-gradient(115deg, rgba(255,255,255,.6) 0 1px, transparent 1px calc(var(--u) * 14px)); }
+  .cc-chip { position: absolute; border-radius: calc(var(--u) * 14px);
+             background: linear-gradient(135deg, #f1d48a, #b88a3a 60%, #e9c56f);
+             box-shadow: inset 0 0 0 calc(var(--u) * 2px) rgba(0,0,0,.15); }
+  .cc-mark { position: absolute; border-radius: 50%; border: calc(var(--u) * 5px) solid var(--cc-accent); }
+  .cc-tag { position: absolute; font: 600 calc(var(--u) * 24px)/1 "Inter"; letter-spacing: .24em; color: rgba(255,255,255,.55); }
+  .cc-handle { position: absolute; font-family: "Inter Display"; font-weight: 700; color: #fff; letter-spacing: -.02em; white-space: nowrap; }
+  .cc-count { position: absolute; font: 500 calc(var(--u) * 34px)/1 "Inter"; color: rgba(255,255,255,.72); white-space: nowrap; }
+  .cc-count b { font-family: "Inter Display"; font-weight: 700; color: var(--cc-accent); }
+  .cc-shine { position: absolute; top: -40%; height: 180%; width: 34%; left: 0;
+              background: linear-gradient(90deg, transparent, rgba(255,255,255,.08) 30%, rgba(255,255,255,.42) 50%, rgba(255,255,255,.08) 70%, transparent);
+              mix-blend-mode: screen; transform: rotate(18deg); }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 04 Creator card (3D shine). Inputs: handle, followers, label, accent. */
+MP.define({
+  id: "creator-card", title: "04 Creator card", aspect: "4:5", duration: 4,
+  fonts: ['700 40px "Inter Display"', '500 20px "Inter"', '600 20px "Inter"'],
+  params: { handle: "@yourhandle", followers: "120K", followersLabel: "followers", label: "CREATOR", accent: "#F5B342" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    MP.blurScene(ctx, ["#1e2a44", "#2b1f3a", "#13232b"], "#07080b", { opacity: 0.8 });
+    var st = ctx.stage.style;
+    st.setProperty("--cc-accent", p.accent); st.setProperty("--cc-glow", p.accent + "33");
+
+    var persp = MP.el("div", "cc-persp", ctx.stage);
+    var cw = Math.min(W * 0.82, H * 0.82 * 1.586, 880 * u * (ctx.wide ? 1.15 : 1)), ch = cw / 1.586, k = cw / 880;
+    var card = MP.el("div", "cc-card", persp);
+    card.style.width = cw + "px"; card.style.height = ch + "px";
+    card.style.left = (W - cw) / 2 + "px"; card.style.top = (H - ch) / 2 + "px";
+    MP.el("div", "cc-lines", card);
+    function at(e, x, y) { e.style.left = x * k + "px"; e.style.top = y * k + "px"; return e; }
+    var chip = at(MP.el("div", "cc-chip", card), 70, 150); chip.style.width = 110 * k + "px"; chip.style.height = 84 * k + "px";
+    var mark = at(MP.el("div", "cc-mark", card), 740, 60); mark.style.width = mark.style.height = 76 * k + "px";
+    at(MP.el("div", "cc-tag", card, MP.esc(p.label)), 70, 74).style.fontSize = 24 * k + "px";
+    var handle = at(MP.el("div", "cc-handle", card, MP.esc(p.handle)), 70, 300);
+    handle.style.fontSize = 76 * k + "px";
+    var hw = handle.offsetWidth, room = 740 * k;
+    if (hw > room) handle.style.fontSize = 76 * k * room / hw + "px";
+    var count = at(MP.el("div", "cc-count", card, "<b>" + MP.esc(p.followers) + "</b> " + MP.esc(p.followersLabel)), 70, 418);
+    count.style.fontSize = 36 * k + "px";
+    var shine = MP.el("div", "cc-shine", card);
+
+    // Swing in on a 3D turn, overshoot, settle.
+    gsap.set(card, { transformOrigin: "50% 50%" });
+    tl.fromTo(card, { opacity: 0, rotationY: -78, rotationX: 22, rotationZ: -8, z: -500 * u, x: -120 * u },
+      { opacity: 1, rotationY: 9, rotationX: -5, rotationZ: 1.5, z: 0, x: 0, duration: 0.95, ease: "power3.out" }, 0.15);
+    tl.to(card, { rotationY: -3, rotationX: 2, rotationZ: 0, duration: 0.5, ease: "sine.inOut" }, 1.1);
+    tl.to(card, { rotationY: 0, rotationX: 0, duration: 0.6, ease: "sine.out" }, 1.6);
+    tl.to(card, { rotationY: 4, rotationX: -2, duration: 1.4, ease: "sine.inOut" }, 2.2);
+    // Text rises in once the card faces us.
+    [handle, count].forEach(function (e, i) {
+      tl.fromTo(e, { opacity: 0, y: 24 * k }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 0.75 + i * 0.12);
+    });
+    // Light sweep.
+    tl.fromTo(shine, { x: -0.6 * cw }, { x: 1.4 * cw, duration: 1.1, ease: "power2.inOut" }, 1.35);
+    tl.to(card, { opacity: 0, y: -30 * u, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

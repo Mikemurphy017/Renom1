@@ -1,0 +1,125 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timeline edit</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .te-app { position: absolute; border-radius: calc(var(--k) * 26px); overflow: hidden; background: #0f1117;
+            border: calc(var(--k) * 1.5px) solid #232634; box-shadow: 0 calc(var(--u) * 40px) calc(var(--u) * 90px) rgba(0,0,0,.55); }
+  .te-app * { position: absolute; }
+  .te-top { left: 0; right: 0; top: 0; height: calc(var(--k) * 54px); background: #151821; border-bottom: calc(var(--k) * 1.5px) solid #232634; }
+  .te-dot { top: calc(var(--k) * 19px); width: calc(var(--k) * 16px); height: calc(var(--k) * 16px); border-radius: 50%; }
+  .te-name { top: calc(var(--k) * 17px); left: 0; right: 0; text-align: center; font: 500 calc(var(--k) * 20px)/1 "Inter"; color: #8a90a2; }
+  .te-prev { border-radius: calc(var(--k) * 14px); overflow: hidden; background: #000; }
+  .te-prev .layer { inset: 0; }
+  .te-prev .sun { border-radius: 50%; filter: blur(calc(var(--k) * 8px)); }
+  .te-tc { font: 600 calc(var(--k) * 22px)/1 "Plex Mono", monospace; color: #c9cde0; }
+  .te-tracks { background: #0b0d12; border-top: calc(var(--k) * 1.5px) solid #232634; }
+  .te-lab { font: 600 calc(var(--k) * 18px)/1 "Inter"; color: #6e748a; }
+  .te-lane { border-radius: calc(var(--k) * 10px); background: #141722; }
+  .te-tick { width: calc(var(--k) * 1.5px); background: #2a2e3d; }
+  .te-clip { border-radius: calc(var(--k) * 10px); overflow: hidden; font: 700 calc(var(--k) * 22px)/1 "Inter Display"; color: #fff;
+             box-shadow: 0 calc(var(--k) * 8px) calc(var(--k) * 20px) rgba(0,0,0,.4), inset 0 calc(var(--k) * 1.5px) 0 rgba(255,255,255,.25); }
+  .te-clip span { left: calc(var(--k) * 16px); top: calc(var(--k) * 14px); position: absolute; white-space: nowrap; }
+  .te-wave { left: 0; right: 0; bottom: calc(var(--k) * 8px); display: flex; align-items: center; justify-content: space-between;
+             padding: 0 calc(var(--k) * 10px); }
+  .te-wave i { position: static; display: block; width: calc(var(--k) * 4px); border-radius: 9px; background: rgba(255,255,255,.55); }
+  .te-ph { width: calc(var(--k) * 4px); margin-left: calc(var(--k) * -2px); background: #ff4d5e; }
+  .te-ph::before { content: ""; position: absolute; left: calc(var(--k) * -10px); top: calc(var(--k) * -14px); width: calc(var(--k) * 24px);
+                   height: calc(var(--k) * 20px); background: #ff4d5e; border-radius: calc(var(--k) * 6px) calc(var(--k) * 6px) 50% 50%; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 09 Timeline edit (video editor). Inputs: clips [{label, color, track, start, end}] in 0..1 of the
+   timeline, project name. The preview takes the colour of the video clip under the playhead. */
+MP.define({
+  id: "timeline-edit", title: "09 Timeline edit", aspect: "4:5", duration: 4, seed: 3,
+  fonts: ['700 40px "Inter Display"', '500 20px "Inter"', '600 20px "Inter"', '600 20px "Plex Mono"'],
+  params: {
+    project: "intro_v3",
+    clips: [{ label: "Hook", color: "#FF6B4A", track: 0, start: 0.0, end: 0.34 },
+            { label: "B-roll", color: "#2EC5B6", track: 1, start: 0.3, end: 0.78 },
+            { label: "Music", color: "#8B5CF6", track: 2, start: 0.0, end: 1.0 }],
+  },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H;
+    MP.blurScene(ctx, ["#1b2236", "#2a1d33", "#14262a"], "#07080c", { opacity: 0.8 });
+
+    // Design space 1000 x 1100 (wide: 1500 x 900).
+    var DW = ctx.wide ? 1500 : 1000, DH = ctx.wide ? 900 : 1100;
+    var k = Math.min(W * 0.9 / DW, H * 0.86 / DH);
+    ctx.stage.style.setProperty("--k", k);
+    var app = MP.el("div", "te-app", ctx.stage);
+    app.style.width = DW * k + "px"; app.style.height = DH * k + "px";
+    app.style.left = (W - DW * k) / 2 + "px"; app.style.top = (H - DH * k) / 2 + "px";
+    function at(e, x, y, w, h) { e.style.left = x * k + "px"; e.style.top = y * k + "px";
+      if (w != null) e.style.width = w * k + "px"; if (h != null) e.style.height = h * k + "px"; return e; }
+
+    MP.el("div", "te-top", app);
+    ["#ff5f57", "#febc2e", "#28c840"].forEach(function (c, i) { at(MP.el("div", "te-dot", app), 22 + i * 28, null).style.background = c; });
+    MP.el("div", "te-name", app, MP.esc(p.project) + " — Timeline");
+
+    // Preview window
+    var pvH = ctx.wide ? 420 : 520, pvW = Math.min(DW - 80, pvH * 16 / 9);
+    var pv = at(MP.el("div", "te-prev", app), (DW - pvW) / 2, 84, pvW, pvH);
+    var vids = p.clips.filter(function (c) { return c.track < 2; });
+    var layers = vids.map(function (c, i) {
+      var l = MP.el("div", "layer", pv);
+      l.style.background = "linear-gradient(160deg," + c.color + ", #11131a 120%)";
+      var s = at(MP.el("div", "sun", l), pvW * (0.55 + i * 0.1), pvH * 0.2, pvH * 0.5, pvH * 0.5);
+      s.style.background = "rgba(255,255,255,.35)";
+      var h = at(MP.el("div", "", l), 0, pvH * 0.62, pvW, pvH * 0.38);
+      h.style.background = "linear-gradient(180deg, rgba(0,0,0,.0), rgba(0,0,0,.45))";
+      l.style.opacity = i === 0 ? 1 : 0;
+      return l;
+    });
+    var tc = at(MP.el("div", "te-tc", app, "00:00:00"), (DW - pvW) / 2, 84 + pvH + 18);
+
+    // Tracks
+    var ty = 84 + pvH + 64, th = DH - ty, lx = 120, lw = DW - lx - 40, laneH = (th - 76) / 3 - 16;
+    at(MP.el("div", "te-tracks", app), 0, ty, DW, th);
+    for (var t = 0; t <= 20; t++) {
+      var tk = at(MP.el("div", "te-tick", app), lx + lw * t / 20, ty + 18, null, t % 5 ? 10 : 20);
+    }
+    var names = ["V1", "V2", "A1"], laneY = [];
+    names.forEach(function (n, i) {
+      var y = ty + 56 + i * (laneH + 16); laneY.push(y);
+      at(MP.el("div", "te-lab", app, n), 40, y + laneH / 2 - 9);
+      at(MP.el("div", "te-lane", app), lx, y, lw, laneH);
+    });
+    var clips = p.clips.map(function (c, i) {
+      var e = at(MP.el("div", "te-clip", app, "<span>" + MP.esc(c.label) + "</span>"), lx + lw * c.start + 3, laneY[c.track] + 3,
+        lw * (c.end - c.start) - 6, laneH - 6);
+      e.style.background = "linear-gradient(180deg," + c.color + "," + c.color + "cc)";
+      if (c.track === 2) {
+        var wv = MP.el("div", "te-wave", e); wv.style.height = laneH * 0.36 * k + "px";
+        var n = Math.floor(lw * (c.end - c.start) / 14);
+        for (var j = 0; j < n; j++) { var b = MP.el("i", "", wv); b.style.height = (20 + ctx.rand() * 80) + "%"; }
+      }
+      return e;
+    });
+    var ph = at(MP.el("div", "te-ph", app), lx, ty + 18, null, th - 30);
+
+    // Timeline
+    tl.fromTo(app, { opacity: 0, y: 40 * u, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.5, ease: "power3.out" }, 0.05);
+    clips.forEach(function (e, i) {
+      tl.fromTo(e, { opacity: 0, y: -170 * k, rotation: i % 2 ? 3 : -3 }, { opacity: 1, y: 0, rotation: 0, duration: 0.42, ease: "bounce.out" }, 0.45 + i * 0.28);
+    });
+    var t0 = 1.5, sweep = 2.0, pf = { f: 0 }, last = 0;
+    gsap.set(ph, { opacity: 0 });
+    tl.to(ph, { opacity: 1, duration: 0.15 }, t0 - 0.15);
+    tl.to(pf, { f: 1, duration: sweep, ease: "none", onUpdate: function () {
+      var f = pf.f;
+      ph.style.left = (lx + lw * f) * k + "px";
+      var fr = Math.round(f * 12 * 30); // a 12 s edit at 30 fps
+      tc.textContent = "00:" + ("0" + Math.floor(fr / 30)).slice(-2) + ":" + ("0" + fr % 30).slice(-2);
+      // The top-most video clip under the playhead decides the preview.
+      var on = -1;
+      vids.forEach(function (c, i) { if (f >= c.start && f <= c.end) on = i; });
+      if (on < 0) on = vids.reduce(function (b, c, i) { return c.end <= f && c.end >= vids[b].end ? i : b; }, 0);
+      layers.forEach(function (l, i) { l.style.opacity = i === on ? 1 : 0; });
+    } }, t0);
+    tl.to(app, { opacity: 0, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

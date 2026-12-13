@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Now playing</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .np-card { position: absolute; border-radius: calc(var(--u) * 48px); }
+  .np-cover { position: absolute; border-radius: calc(var(--u) * 30px); overflow: hidden;
+              box-shadow: 0 calc(var(--u) * 24px) calc(var(--u) * 50px) rgba(0,0,0,.4); }
+  .np-cover i { position: absolute; border-radius: 50%; filter: blur(calc(var(--u) * 6px)); }
+  .np-title { position: absolute; font-family: "Inter Display"; font-weight: 700; color: #fff; letter-spacing: -.02em; white-space: nowrap; }
+  .np-artist { position: absolute; font: 500 calc(var(--u) * 30px)/1 "Inter"; color: rgba(255,255,255,.7); white-space: nowrap; }
+  .np-track { position: absolute; height: calc(var(--u) * 10px); border-radius: 99px; background: rgba(255,255,255,.22); overflow: hidden; }
+  .np-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #fff; border-radius: 99px; transform-origin: 0 50%; }
+  .np-time { position: absolute; font: 500 calc(var(--u) * 22px)/1 "Inter"; color: rgba(255,255,255,.6); font-variant-numeric: tabular-nums; }
+  .np-btn { position: absolute; border-radius: 50%; background: #fff; box-shadow: 0 calc(var(--u) * 14px) calc(var(--u) * 30px) rgba(0,0,0,.3); }
+  .np-btn svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .np-skip { position: absolute; }
+  .np-bars { position: absolute; display: flex; align-items: flex-end; }
+  .np-bars span { display: block; background: #fff; border-radius: 99px; transform-origin: 50% 100%; }
+  .np-touch { left: 0; top: 0; width: 100%; height: 100%; }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/* 06 Now playing (glass music card). Inputs: title, artist, colors (cover art palette, 3),
+   elapsed / total (seconds), cover (optional image URL; customer's own art only). */
+MP.define({
+  id: "now-playing", title: "06 Now playing", aspect: "4:5", duration: 4, seed: 5,
+  fonts: ['700 40px "Inter Display"', '500 20px "Inter"'],
+  params: { title: "Late Night Edit", artist: "Renom Sessions", colors: ["#FF7A59", "#7B5CFF", "#1FC8DB"],
+            elapsed: 72, total: 184, cover: "" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, W = ctx.W, H = ctx.H, c = p.colors;
+    MP.blurScene(ctx, [c[0], c[1], c[2], c[1]], "#120f1c", { opacity: 0.85 });
+
+    var cw = Math.min(W * 0.66, H * 0.5), k = cw / 700, pad = 52 * k;
+    var ch = pad + (cw - pad * 2) + 52 * k + 64 * k + 44 * k + 46 * k + 52 * k + 130 * k + pad;
+    var card = MP.el("div", "np-card glass", ctx.stage);
+    card.style.width = cw + "px"; card.style.height = ch + "px";
+    var x0 = (W - cw) / 2, y0 = (H - ch) / 2;
+    gsap.set(card, { x: x0, y: y0 });
+    function box(cls, x, y, w, h, html) { var e = MP.el("div", cls, card, html); e.style.left = x + "px"; e.style.top = y + "px";
+      if (w != null) e.style.width = w + "px"; if (h != null) e.style.height = h + "px"; return e; }
+
+    var cs = cw - pad * 2;
+    var cover = box("np-cover", pad, pad, cs, cs);
+    if (p.cover) { cover.style.background = "center/cover url(" + JSON.stringify(String(p.cover)) + ")"; }
+    else {
+      cover.style.background = "linear-gradient(135deg," + c[0] + "," + c[1] + " 55%," + c[2] + ")";
+      [[0.2, 0.25, 0.5, c[2]], [0.7, 0.7, 0.6, c[0]], [0.65, 0.15, 0.35, "#ffffff55"]].forEach(function (b) {
+        var i = MP.el("i", "", cover); i.style.left = (b[0] - b[2] / 2) * cs + "px"; i.style.top = (b[1] - b[2] / 2) * cs + "px";
+        i.style.width = i.style.height = b[2] * cs + "px"; i.style.background = b[3];
+      });
+    }
+    var y = pad + cs + 52 * k;
+    var title = box("np-title", pad, y, null, null, MP.esc(p.title)); title.style.fontSize = 56 * k + "px";
+    var room = cw - pad * 2 - 110 * k; if (title.offsetWidth > room) title.style.fontSize = 56 * k * room / title.offsetWidth + "px";
+    y += 64 * k;
+    var artist = box("np-artist", pad, y, null, null, MP.esc(p.artist)); artist.style.fontSize = 32 * k + "px";
+    // Sound bars sit beside the title.
+    var bars = box("np-bars", cw - pad - 70 * k, pad + cs + 56 * k, 70 * k, 52 * k);
+    bars.style.gap = 7 * k + "px";
+    var bs = [0, 1, 2, 3, 4].map(function () { var s = MP.el("span", "", bars); s.style.width = 8 * k + "px"; s.style.height = 52 * k + "px"; return s; });
+    y += 44 * k + 46 * k;
+    var track = box("np-track", pad, y, cs, 10 * k); var fill = MP.el("div", "np-fill", track);
+    function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
+    var tA = box("np-time", pad, y + 26 * k, null, null, mmss(p.elapsed)); tA.style.fontSize = 24 * k + "px";
+    var tB = box("np-time", null, y + 26 * k, null, null, "-" + mmss(p.total - p.elapsed)); tB.style.right = pad + "px"; tB.style.fontSize = 24 * k + "px";
+    y += 52 * k + 20 * k;
+    var bsz = 130 * k, bx = (cw - bsz) / 2;
+    var btn = box("np-btn", bx, y, bsz, bsz,
+      '<svg viewBox="0 0 100 100"><path class="pl" d="M40 31 L70 50 L40 69 Z" fill="#111" stroke="#111" stroke-width="6" stroke-linejoin="round"/>' +
+      '<g class="pa" fill="#111"><rect x="35" y="31" width="10" height="38" rx="4"/><rect x="55" y="31" width="10" height="38" rx="4"/></g></svg>');
+    var skip = '<svg viewBox="0 0 100 100" width="100%" height="100%" fill="#fff"><path d="M30 30 L58 50 L30 70Z"/><rect x="62" y="30" width="9" height="40" rx="3"/></svg>';
+    var nx = box("np-skip", bx + bsz + 70 * k, y + bsz * 0.25, bsz * 0.5, bsz * 0.5, skip);
+    var pv = box("np-skip", bx - 70 * k - bsz * 0.5, y + bsz * 0.25, bsz * 0.5, bsz * 0.5, skip); pv.style.transform = "scaleX(-1)";
+    var pl = btn.querySelector(".pl"), pa = btn.querySelector(".pa");
+    gsap.set(pa, { opacity: 0, scale: 0.6, transformOrigin: "50% 50%" });
+    gsap.set(pl, { transformOrigin: "50% 50%" });
+    gsap.set(bs, { scaleY: 0.12 });
+
+    var frac = p.elapsed / p.total;
+    gsap.set(fill, { scaleX: frac });
+    // Rise in
+    tl.fromTo(card, { opacity: 0, y: y0 + 160 * u, scale: 0.94 }, { opacity: 1, y: y0, scale: 1, duration: 0.8, ease: "power3.out" }, 0.1);
+    // Tap play
+    var layer = MP.el("div", "np-touch", ctx.stage);
+    var t = MP.touch(ctx, layer, x0 + bx + bsz / 2, y0 + y + bsz / 2, 1.35);
+    tl.to(btn, { scale: 0.86, duration: 0.1, ease: "power2.in" }, t);
+    tl.to(btn, { scale: 1, duration: 0.5, ease: "elastic.out(1.2, 0.45)" }, t + 0.1);
+    tl.to(pl, { opacity: 0, scale: 0.5, rotation: 90, duration: 0.18, ease: "power2.in" }, t + 0.02);
+    tl.to(pa, { opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2.5)" }, t + 0.14);
+    // Playing: bars bounce, progress moves, clock ticks.
+    var play0 = t + 0.15, left = ctx.duration - 0.35 - play0;
+    bs.forEach(function (s, i) {
+      var kf = [], n = Math.floor(left / 0.16);
+      for (var j = 0; j < n; j++) kf.push({ scaleY: 0.25 + ctx.rand() * 0.75, duration: 0.16, ease: "sine.inOut" });
+      tl.to(s, { keyframes: kf }, play0 + i * 0.03);
+    });
+    var clk = { s: p.elapsed };
+    tl.to(fill, { scaleX: (p.elapsed + left) / p.total, duration: left, ease: "none" }, play0);
+    tl.to(clk, { s: p.elapsed + left, duration: left, ease: "none", onUpdate: function () {
+      tA.textContent = mmss(clk.s); tB.textContent = "-" + mmss(p.total - clk.s); } }, play0);
+    tl.to(card, { opacity: 0, y: y0 - 30 * u, duration: 0.3, ease: "power2.in" }, ctx.duration - 0.33);
+  },
+});
+</script></body></html>

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motion Pack previews</title>
+<style>
+  @font-face { font-family: "Inter"; font-weight: 400; src: url(lib/fonts/Inter-Regular.woff2) format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 600; src: url(lib/fonts/Inter-SemiBold.woff2) format("woff2"); }
+  :root { --bg: #0b0c10; --card: #14161c; --line: #262833; --text: #f2f3f6; --muted: #8d93a6; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 400 15px/1.5 "Inter", system-ui, sans-serif; padding: 32px 16px 48px; }
+  header { max-width: 1240px; margin: 0 auto 24px; }
+  h1 { font-weight: 600; font-size: 26px; letter-spacing: -.01em; }
+  header p { color: var(--muted); max-width: 760px; margin-top: 6px; }
+  .grid { max-width: 1240px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .frame { position: relative; aspect-ratio: 4 / 5; background: #000; }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .meta { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .meta h2 { font-size: 15px; font-weight: 600; }
+  .meta p { color: var(--muted); font-size: 13px; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px; }
+  .links a { color: var(--text); text-decoration: none; font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; }
+  .links a:first-child { background: var(--text); color: #111; border-color: var(--text); font-weight: 600; }
+</style></head>
+<body>
+<header>
+  <h1>Motion Pack previews</h1>
+  <p>Twelve animated graphics. Each one is a single HTML page with its text, names, numbers and colours as inputs, and adapts to 9:16, 4:5, 1:1 and 16:9. Everything here runs offline. Open one to scrub the timeline and switch aspect ratios. Add inputs to the address, e.g. <code>10-name-tag.html?name=Jane%20Doe&amp;title=CFP</code>.</p>
+</header>
+<main class="grid" id="grid"></main>
+<script>
+  var items = [
+    ["01-karaoke-captions", "01 Karaoke captions", "Bold Reels captions: words pop in, a yellow box jumps to the spoken word.", "9:16"],
+    ["02-follow-button", "02 Follow button", "Frosted pill; a tap squishes it to solid white and “Following ✓”.", "4:5"],
+    ["03-title-slam", "03 Title slam", "Swiss poster: three heavy words slam in with a shake, then a red bar.", "4:5"],
+    ["04-creator-card", "04 Creator card", "Premium card swings in on a 3D turn; a light shine sweeps across.", "4:5"],
+    ["05-stats-bento", "05 Stats bento", "Dark dashboard tiles build in, numbers count up, a line chart draws.", "4:5"],
+    ["06-now-playing", "06 Now playing", "Glass music card; play is tapped, turns to pause, sound bars bounce.", "4:5"],
+    ["07-before-after", "07 Before / after", "Two versions of a site; a divider sweeps to reveal the after.", "4:5"],
+    ["08-comment-to-dm", "08 Comment to DM", "A comment card, an arrow, then the auto-reply and a link preview.", "4:5"],
+    ["09-timeline-edit", "09 Timeline edit", "Clips drop onto tracks; the playhead sweeps and the preview changes.", "4:5"],
+    ["10-name-tag", "10 Name tag", "Glass lower third: the name types itself in, then the title fades up.", "16:9"],
+    ["11-logo-draw", "11 Logo draw", "An initial draws as one line, fills with a gradient, and bounces.", "1:1"],
+    ["12-terminal-build", "12 Terminal build", "A command types out, two steps spin and tick, then Done.", "4:5"]
+  ];
+  var g = document.getElementById("grid");
+  items.forEach(function (it) {
+    var c = document.createElement("article"); c.className = "card";
+    var f = document.createElement("div"); f.className = "frame";
+    var fr = document.createElement("iframe"); fr.loading = "lazy"; fr.title = it[1];
+    fr.src = it[0] + ".html?thumb=1&aspect=4:5"; f.appendChild(fr);
+    var m = document.createElement("div"); m.className = "meta";
+    var links = '<a href="' + it[0] + '.html">Open (' + it[3] + ')</a>' + ["9:16", "4:5", "1:1", "16:9"].filter(function (a) { return a !== it[3]; })
+      .map(function (a) { return '<a href="' + it[0] + '.html?aspect=' + encodeURIComponent(a) + '">' + a + '</a>'; }).join("");
+    m.innerHTML = "<h2>" + it[1] + "</h2><p>" + it[2] + '</p><div class="links">' + links + "</div>";
+    c.appendChild(f); c.appendChild(m); g.appendChild(c);
+  });
+</script>
+</body></html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karaoke captions</title>
+<link rel="stylesheet" href="lib/mp.css">
+<style>
+  .kc-wrap { left: 0; right: 0; display: flex; justify-content: center; }
+  .kc-line { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-content: center;
+             column-gap: .26em; row-gap: .02em; line-height: 1.02; text-align: center; }
+  .kc-word { position: relative; display: inline-block; z-index: 2; font-family: "Anton", sans-serif;
+             text-transform: uppercase; letter-spacing: .01em; color: var(--kc-text);
+             -webkit-text-stroke: .15em var(--kc-outline); paint-order: stroke fill;
+             text-shadow: 0 .05em .12em rgba(0,0,0,.45); will-change: transform; }
+  .kc-box { position: absolute; left: 0; top: 0; z-index: 1; background: var(--kc-hi);
+            border-radius: calc(var(--u) * 18px); box-shadow: 0 calc(var(--u) * 10px) calc(var(--u) * 28px) rgba(0,0,0,.35); }
+</style></head>
+<body><div id="stage"></div>
+<script src="lib/gsap.min.js"></script><script src="lib/mp.js"></script>
+<script>
+/*
+ * 01 Karaoke captions (bold Reels style).
+ * Inputs: text, or words = [{w, s, e}] in seconds (the worker's word timestamps, relative to
+ * the clip start). highlight / textColor / outline colours, position ("lower" | "center").
+ */
+MP.define({
+  id: "karaoke-captions", title: "01 Karaoke captions", aspect: "9:16", duration: 4,
+  fonts: ['400 40px "Anton"'],
+  params: { text: "This changed everything.", words: null, highlight: "#FFD60A", textColor: "#FFFFFF",
+            outline: "#000000", position: "lower" },
+  build: function (ctx) {
+    var p = ctx.params, u = ctx.u, tl = ctx.tl, D = ctx.duration;
+    MP.blurScene(ctx, ["#5b3a8c", "#1d5f6e", "#8a4a2b", "#26314f"], "#0c0d12", { opacity: 0.75 });
+
+    // Timings: given words, or spread the text evenly.
+    var words = Array.isArray(p.words) && p.words.length ? p.words.map(function (w) {
+      return { w: String(w.w), s: Number(w.s), e: Number(w.e) };
+    }) : (function () {
+      var list = String(p.text).trim().split(/\s+/), step = Math.min(0.8, (D - 1.2) / list.length);
+      return list.map(function (w, i) { return { w: w, s: 0.3 + i * step, e: 0.3 + (i + 1) * step }; });
+    })();
+    var last = words[words.length - 1];
+    var end = Math.min(D, Math.max(last.e + 0.5, D - 0.35));
+
+    var st = ctx.stage.style;
+    st.setProperty("--kc-hi", p.highlight); st.setProperty("--kc-text", p.textColor); st.setProperty("--kc-outline", p.outline);
+    var size = (ctx.vertical ? 182 : ctx.wide ? 128 : 150) * u;
+    var wrap = MP.el("div", "kc-wrap", ctx.stage);
+    var line = MP.el("div", "kc-line", wrap);
+    line.style.fontSize = size + "px";
+    line.style.maxWidth = ctx.W * (ctx.vertical ? 0.84 : 0.8) + "px";
+    var box = MP.el("div", "kc-box", line);
+    var spans = words.map(function (w) { return MP.el("span", "kc-word", line, MP.esc(w.w)); });
+    var cy = ctx.H * (p.position === "center" ? 0.5 : ctx.vertical ? 0.64 : 0.74);
+    wrap.style.top = cy - line.offsetHeight / 2 + "px";
+
+    var padX = 0.14 * size, padY = 0.04 * size;
+    function rect(s) { return { x: s.offsetLeft - padX, y: s.offsetTop - padY, w: s.offsetWidth + padX * 2, h: s.offsetHeight * 0.88 + padY * 2 }; }  // caps only: trim the empty descender band
+
+    spans.forEach(function (s) { gsap.set(s, { opacity: 0, scale: 0.35, y: 0.12 * size, transformOrigin: "50% 70%" }); });
+    var r0 = rect(spans[0]);
+    gsap.set(box, { x: r0.x, y: r0.y, width: r0.w, height: r0.h, opacity: 0, scale: 0.6, rotation: -3 });
+
+    words.forEach(function (w, i) {
+      var s = spans[i], r = rect(s);
+      tl.to(s, { keyframes: [{ opacity: 1, scale: 1.14, y: 0, duration: 0.12, ease: "power2.out" },
+                             { scale: 1, duration: 0.16, ease: "back.out(3)" }] }, w.s);
+      if (i === 0) tl.to(box, { opacity: 1, scale: 1, duration: 0.18, ease: "back.out(2.4)" }, w.s);
+      else tl.to(box, { x: r.x, y: r.y, width: r.w, height: r.h, rotation: i % 2 ? 2.5 : -2.5,
+                        duration: 0.16, ease: "power3.out" }, w.s);
+    });
+    tl.to(line, { opacity: 0, y: -0.1 * size, duration: 0.3, ease: "power2.in" }, end - 0.3);
+  },
+});
+</script></body></html>
