@@ -6,7 +6,33 @@ phase, behind `MOTION_PACK_ENABLED` (off by default).
 
 ## Status
 
-Phase 1: standalone HTML previews. There is no app integration and no renderer yet.
+Phase 1: standalone HTML previews. Phase 2: renderer (`render.py`) and ffmpeg overlay
+(`composite.py`), proven with #10 Name Tag. Not wired into the worker yet (Phase 5, behind
+`MOTION_PACK_ENABLED`).
+
+## Render and composite
+
+Needs `pip install playwright` and its Chromium (`python -m playwright install chromium`), plus ffmpeg.
+
+```
+cd services/reel-worker
+python -m motion_pack list
+python -m motion_pack render name-tag /tmp/tag.mov --aspect 16:9 --param name="Alex Morgan" --param title="Financial Advisor"
+python -m motion_pack apply in.mp4 out.mp4 --graphic name-tag@2.0 --param name="Alex Morgan"
+```
+
+- `render.py` loads the page in render mode, seeks the paused timeline to each frame (`frame / fps`),
+  screenshots with a transparent background and pipes PNGs into ffmpeg: ProRes 4444 `.mov`
+  (yuva444p, real alpha) or VP9 `.webm` with alpha. Every non-`file:` request is blocked.
+  About 19 s for a 4 s, 1080p, 30 fps graphic.
+- `composite.py` probes the video, renders at the nearest of the four aspects with a pixel scale
+  that matches the video (max 2x), scales the graphic to fit without stretching, centres it, and
+  shows it only between its start and end. Audio is copied untouched; the video is re-encoded
+  once with the worker's own final settings (libx264 veryfast, CRF 17, yuv420p, faststart).
+- `apply()` raises on failure; the Phase 5 hook will catch that and keep the original video.
+
+Tests: `python -m unittest motion_pack.tests.test_motion_pack` (the browser test skips when
+Playwright is not installed).
 
 ## Open the previews
 
@@ -56,7 +82,7 @@ Inputs every graphic accepts:
 Defaults are neutral and advisor-safe: no platform names or logos, and placeholder names.
 An `avatar` or `cover` image must be the customer's own.
 
-## How a template works (for the Phase 2 renderer)
+## How a template works
 
 Each page follows the HyperFrames composition format:
 
