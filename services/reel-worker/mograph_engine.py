@@ -27,6 +27,8 @@ MODEL = os.environ.get("REEL_PLANNER_MODEL", "claude-opus-5-5")
 WRITE_LIMIT_SEC = float(os.environ.get("WRITE_LIMIT_SEC", "900"))  # each spec reply from Claude
 
 STYLES = ("executive_minimalist", "financial_intelligence", "cinematic_editorial", "high_retention_social", "contextual_editorial", "sage_proof", "grid_stack")
+# grid_stack shrinks the speaker into a card on a flat board: kept for explicit use, never picked by the rotation
+ROTATION = tuple(s for s in STYLES if s != "grid_stack")
 STYLE_REFS = {"contextual_editorial": "style-contextual-editorial.md", "sage_proof": "style-social-reels.md", "grid_stack": "style-social-reels.md"}
 
 # Components that need the creator's own media, handles or third-party marks.
@@ -102,7 +104,7 @@ def available() -> bool:
 def choose_style(history: dict | None, rng: random.Random | None = None) -> str:
     rng = rng or random.Random()
     recent = [s for s in (history or {}).get("looks", []) if s in STYLES][:3]
-    pool = [s for s in STYLES if s not in recent] or list(STYLES)
+    pool = [s for s in ROTATION if s not in recent] or list(ROTATION)
     return rng.choice(pool)
 
 
@@ -140,7 +142,54 @@ def _no_paths(v):
     return v
 
 
-def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: str = "source", keywords: list | None = None) -> dict:
+MOTION_GAP = 6.0   # longest stretch of on-camera speaker without a camera move
+ZOOM_BEATS = ({"mode": "smooth", "scale": 1.18}, {"mode": "cut", "scale": 1.3}, {"mode": "out", "scale": 1.25}, {"mode": "cut", "scale": 1.14})
+
+
+def _span(d: dict, s0: float | None = None, e0: float | None = None):
+    try:
+        a, b = float(d.get("start", s0)), float(d.get("end", e0))
+    except (TypeError, ValueError):
+        return None
+    return (a, b) if b > a else None
+
+
+def ensure_motion(spec: dict, dur: float | None) -> int:
+    """Adds zoom-ins and pull-backs wherever the speaker is on camera for more than MOTION_GAP seconds
+    with no camera move, so no video is a static shot. Returns how many zooms were added."""
+    if not dur or dur < 4:
+        return 0
+    zooms = [z for z in spec.get("zooms") or [] if isinstance(z, dict) and _span(z)]
+    busy = [_span(z) for z in zooms]
+    for s in spec.get("scenes", []):
+        if isinstance(s.get("zoom"), dict) or s.get("zoom") is True:
+            z = s["zoom"] if isinstance(s["zoom"], dict) else {}
+            busy.append(_span(z, s["start"], s["end"]))
+        if s.get("layout") == "full_screen":   # the speaker is off screen
+            busy.append((s["start"], s["end"]))
+    busy = sorted(b for b in busy if b)
+    gaps, t = [], 0.0
+    for a, b in busy:
+        if a > t:
+            gaps.append((t, a))
+        t = max(t, b)
+    if dur > t:
+        gaps.append((t, dur))
+    added = 0
+    for a, b in gaps:
+        if b - a <= MOTION_GAP:
+            continue
+        t = a + 1.5
+        while t + 2.5 <= b - 0.5:
+            end = min(t + 3.5, b - 0.5)
+            zooms.append({"start": round(t, 2), "end": round(end, 2), **ZOOM_BEATS[(len(zooms)) % len(ZOOM_BEATS)]})
+            added += 1
+            t = end + 1.5
+    spec["zooms"] = sorted(zooms, key=lambda z: float(z["start"]))
+    return added
+
+
+def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: str = "source", keywords: list | None = None, dur: float | None = None) -> dict:
     """Turns Claude's spec into one that is safe to render unreviewed."""
     from planner import BANNED
 
@@ -152,8 +201,8 @@ def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: st
         spec["brand"] = {k: v for k, v in spec["brand"].items() if k in ("accent", "colors", "palette") and not isinstance(v, dict)}
     else:
         spec.pop("brand", None)
-    if isinstance(spec.get("canvas"), dict) and any(MEDIA_PATH.search(s) for s in _strings(raw.get("canvas"))):
-        spec.pop("canvas")
+    if style != "grid_stack" or not isinstance(spec.get("canvas"), dict) or any(MEDIA_PATH.search(s) for s in _strings(raw.get("canvas"))):
+        spec.pop("canvas", None)   # a board shrinks the speaker into a card: only the grid_stack look has one
     scenes = []
     for s in raw.get("scenes") or []:
         if not isinstance(s, dict) or s.get("component") in NO_MEDIA or s.get("data_source"):
@@ -172,6 +221,7 @@ def sanitize(raw: dict, style: str, captions_style: str, paths: dict, aspect: st
         s["scene_id"] = re.sub(r"[^\w-]", "_", str(s.get("scene_id") or f"s{len(scenes) + 1}"))[:40]
         scenes.append(s)
     spec["scenes"] = scenes
+    ensure_motion(spec, dur)
     spec["captions"] = caption_spec(style, captions_style, keywords)
     spec["approved_figures"] = []
     if aspect == "9:16":
@@ -319,7 +369,7 @@ def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history:
     spec_path = os.path.join(work, "mg.edit.json")
 
     def save(raw):
-        spec = sanitize(raw, style, captions_style, paths, aspect, keywords)
+        spec = sanitize(raw, style, captions_style, paths, aspect, keywords, dur)
         json.dump(spec, open(spec_path, "w"), indent=1)
         return spec
 

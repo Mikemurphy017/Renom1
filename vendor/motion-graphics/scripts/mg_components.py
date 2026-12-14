@@ -336,6 +336,10 @@ class NumberDecomposition(Component):
         else:
             self.remainder = None; rdisp = res.get("display") or "Depends on your situation"
         self.result = ("=", res.get("label", "Remaining"), rdisp, "accent")
+        # a row's label and value share one line: shrink both until the longest row fits with a clear gap
+        def row_w(r): return 44 * u * self.k + tw(self.fr, r[1]) + 36 * u + tw(self.frv, r[2])
+        while any(row_w(r) > maxw for r in self.rows + [self.result]) and self.fr.size > 22:
+            self.fr = font(self.T.get("font_semibold", "font_semibold"), self.fr.size * 0.92); self.frv = font(self.T.get("font_bold", "font_bold"), self.frv.size * 0.92)
         self.dl = wrap(self.fs, p.get("disclosure", ""), maxw) if p.get("disclosure") else []
         self.notes = wrap(self.fs, res.get("note", ""), maxw) if res.get("note") else []
         k = self.k; self.g = 30 * u * k; self.rowh = lh(self.fr) + 26 * u * k; self.barh = 22 * u * k if self.numeric else 0
