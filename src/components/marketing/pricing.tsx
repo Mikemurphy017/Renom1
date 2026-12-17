@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
-import { PLAN_HIGHLIGHTS, SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, getPlan, money } from "@/lib/pricing";
+import { SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, getPlan, money } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
 /**
- * One plan: a centred card (monthly price, with a link to pay for the year),
- * then what it would cost to piece the same thing together. The buttons start
+ * One plan in one card: the monthly price (with a link to pay for the year)
+ * and, below it, what it would cost to piece the same thing together. The buttons start
  * the free trial on monthly billing; the annual link starts it on annual.
  */
 
@@ -41,40 +41,31 @@ const Included = () => (
 export function PricingPlans() {
   return (
     <div>
-      {/* The plan */}
-      <div className="mx-auto max-w-xl rounded-3xl border-2 border-primary bg-card p-7 shadow-soft sm:p-9">
-        <div className="text-[18px] font-semibold">{plan.name}</div>
-        <p className="mt-1 text-[14px] text-muted-foreground">{plan.tagline}</p>
-        <div className="mt-6 flex items-end gap-2">
-          <span className="font-serif text-[56px] leading-none tnum">{money(plan.monthly)}</span>
-          <span className="pb-2 text-[15px] text-muted-foreground">/ month</span>
+      {/* The plan and what it would cost to piece it together, in one card */}
+      <div className="mx-auto max-w-4xl rounded-3xl border-2 border-primary bg-card p-6 shadow-soft sm:p-9">
+        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <div>
+            <div className="text-[18px] font-semibold">{plan.name}</div>
+            <p className="mt-1 text-[14px] text-muted-foreground">{plan.tagline}</p>
+            <div className="mt-5 flex items-end gap-2">
+              <span className="font-serif text-[56px] leading-none tnum">{money(plan.monthly)}</span>
+              <span className="pb-2 text-[15px] text-muted-foreground">/ month</span>
+            </div>
+            <p className="mt-2 text-[13px] text-muted-foreground">
+              Or{" "}
+              <Link href={ANNUAL_HREF} className="font-medium text-foreground underline decoration-primary underline-offset-2 hover:text-primary">
+                pay for the year
+              </Link>
+              : {money(plan.annual)} (2 months free, save {money(annualSavings(plan))})
+            </p>
+          </div>
+          <TrialButton className="md:w-auto md:shrink-0" />
         </div>
-        <p className="mt-2 text-[13px] text-muted-foreground">
-          Or{" "}
-          <Link href={ANNUAL_HREF} className="font-medium text-foreground underline decoration-primary underline-offset-2 hover:text-primary">
-            pay for the year
-          </Link>
-          : {money(plan.annual)} (2 months free, save {money(annualSavings(plan))})
-        </p>
-        <ul className="mt-7 space-y-3.5">
-          {PLAN_HIGHLIGHTS.map(([lead, rest]) => (
-            <li key={lead} className="flex gap-2.5 text-[14px] leading-relaxed">
-              <Check className="mt-1 size-4 shrink-0 text-primary" />
-              <span>
-                <strong className="font-semibold">{lead}</strong> {rest}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <TrialButton className="mt-8" />
-      </div>
 
-      {/* What it would cost otherwise */}
-      <div className="mx-auto mt-16 max-w-4xl">
-        <h3 className="text-center font-serif text-[26px] leading-tight sm:text-[30px]">What it would cost you to piece this together</h3>
+        <h3 className="mt-10 border-t border-border pt-8 font-serif text-[24px] leading-tight sm:text-[28px]">What it would cost you to piece this together</h3>
 
         {/* Wide screens: a table, the Renom column in gold */}
-        <div className="mt-8 hidden overflow-hidden rounded-3xl border border-border bg-card shadow-soft md:block">
+        <div className="mt-6 hidden overflow-hidden rounded-2xl border border-border md:block">
           <table className="w-full border-collapse text-left text-[14px]">
             <thead>
               <tr className="border-b border-border">
@@ -101,15 +92,15 @@ export function PricingPlans() {
         </div>
 
         {/* Phones: each row as a small card, no sideways scrolling */}
-        <div className="mt-8 space-y-3 md:hidden">
+        <div className="mt-6 space-y-3 md:hidden">
           {ROWS.map((r) => (
-            <div key={r.what} className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+            <div key={r.what} className="rounded-2xl border border-border bg-background/60 p-4">
               <div className="text-[15px] font-semibold">{r.what}</div>
               <div className="mt-1.5 text-[13px] text-muted-foreground"><span className="font-medium text-foreground/70">Doing it another way:</span> {r.other}</div>
               <div className="mt-3 rounded-xl border border-primary bg-primary/10 px-3 py-2 text-[14px]"><Included /></div>
             </div>
           ))}
-          <div className="rounded-2xl border-2 border-primary bg-card p-4 shadow-soft">
+          <div className="rounded-2xl border-2 border-primary bg-background/60 p-4">
             <div className="text-[16px] font-bold">Total</div>
             <div className="mt-1.5 text-[14px]"><span className="text-muted-foreground">Doing it another way:</span> <span className="font-bold tnum">{TOTAL.other}</span></div>
             <div className="mt-3 flex items-baseline justify-between rounded-xl bg-primary/15 px-3 py-2">
@@ -119,11 +110,11 @@ export function PricingPlans() {
           </div>
         </div>
 
-        <p className="mt-4 text-center text-[12px] text-muted-foreground">Market ranges as of December 2026. Prices vary by provider and volume.</p>
+        <p className="mt-4 text-[12px] text-muted-foreground">Market ranges as of December 2026. Prices vary by provider and volume.</p>
       </div>
 
       {/* Again, after the comparison */}
-      <div className="mx-auto mt-12 max-w-md">
+      <div className="mx-auto mt-8 max-w-md">
         <TrialButton />
       </div>
       <p className="mx-auto mt-5 max-w-2xl text-center text-[13px] text-muted-foreground">
