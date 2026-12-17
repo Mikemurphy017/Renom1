@@ -58,16 +58,6 @@ export const PLANS: Plan[] = [
 /** The one plan new customers can buy (the pricing page, the billing page and checkout). */
 export const SALE_PLAN: PlanId = "pro";
 
-/** What the plan gives you, as bold lead-in and the rest: the pricing page and the billing page. */
-export const PLAN_HIGHLIGHTS: [string, string][] = [
-  ["Never wonder what to post.", "We give you ideas and scripts in your voice, built around the questions your prospects ask."],
-  ["Show up every week without filming every week.", "Your AI twin makes videos of you, in your own voice."],
-  ["Done-for-you editing.", "Skip the editing software and the learning curve. Record on the teleprompter or upload your own footage, and Renom adds the cuts, captions, studio sound, motion graphics and b-roll. You get a finished, polished video back in minutes."],
-  ["Get through compliance without the back-and-forth.", "A built-in approval workflow, with disclosures added for you."],
-  ["Be everywhere your prospects scroll.", "Covers, AI photos, image posts and copy for every platform, published to your channels with Buffer."],
-  ["Look like the top advisor in your market.", "4K exports and priority support."],
-];
-
 export const getPlan = (id: string | null | undefined) => PLANS.find((p) => p.id === id);
 
 /** Effective monthly price on annual billing, rounded to the dollar ($248, $414). */

@@ -5,7 +5,7 @@ import { ArrowRight, Check, CreditCard, LoaderCircle, Lock, Sparkles } from "luc
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/store";
-import { PLAN_HIGHLIGHTS, SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, effectiveMonthly, getPlan, money, type BillingInterval, type PlanId } from "@/lib/pricing";
+import { SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, effectiveMonthly, getPlan, money, type BillingInterval, type PlanId } from "@/lib/pricing";
 import { cn, fmtDate } from "@/lib/utils";
 
 interface Billing {
@@ -230,14 +230,6 @@ function ChoosePlan({ ended }: { ended: boolean }) {
             </button>
           )}
         </div>
-        <ul className="mt-6 space-y-3">
-          {PLAN_HIGHLIGHTS.map(([lead, rest]) => (
-            <li key={lead} className="flex gap-2.5 text-[14px] leading-snug">
-              <Check className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span><span className="font-semibold">{lead}</span> {rest}</span>
-            </li>
-          ))}
-        </ul>
         <Button className="mt-7 h-12 w-full rounded-full text-[15px]" disabled={!!busy} onClick={() => choose(preferred)}>
           {busy ? <LoaderCircle className="animate-spin" /> : null} {ended ? `Restart ${p.name}` : "See your first video free"} {!busy && <ArrowRight />}
         </Button>
