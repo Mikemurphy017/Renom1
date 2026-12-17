@@ -1,7 +1,9 @@
 "use client";
 
 import { loadFonts } from "@/lib/thumbs/kit";
-import { PALETTES, bandHeight, brandPalette, cardBackground, cover, drawBand, drawTitle, planTitle, scrim, type EditorialPalette } from "./editorial";
+import type { Fonts } from "@/lib/thumbs/kit";
+import { rgba } from "@/lib/thumbs/kit";
+import { PALETTES, accentOf, bandHeight, brandPalette, cardBackground, cover, drawBand, drawTitle, planTitle, scrim, type Byline, type EditorialPalette, type TitleBlock } from "./editorial";
 import type { PostAspect } from "@/lib/types";
 
 /**
@@ -13,6 +15,18 @@ import type { PostAspect } from "@/lib/types";
 
 export type GraphicTheme = string;
 export type GraphicPlace = "bottom" | "top";
+/**
+ * How words and a photo share the frame. overlay: words on the photo behind a scrim. The others keep the photo
+ * the centrepiece, like a magazine cover: cover (words above, the photo rising out of the colour beneath them),
+ * frame (a header block, then the photo framed in full), rail (a side panel of words, the photo filling the rest).
+ */
+export type GraphicLayout = "overlay" | "cover" | "frame" | "rail";
+export const GRAPHIC_LAYOUTS: { id: GraphicLayout; label: string }[] = [
+  { id: "cover", label: "Magazine cover" },
+  { id: "frame", label: "Header and framed photo" },
+  { id: "rail", label: "Side panel" },
+  { id: "overlay", label: "Words over the photo" },
+];
 
 export interface GraphicInput {
   headline: string;
@@ -31,8 +45,10 @@ export interface GraphicInput {
   aspect: PostAspect;
   /** Palette id (lib/posts/editorial). */
   theme: GraphicTheme;
-  /** Where the words sit on a photo. */
+  /** Where the words sit on a photo (overlay layout). */
   place: GraphicPlace;
+  /** How the words and the photo share the frame (default overlay). */
+  layout?: GraphicLayout;
   /** The advisor's brand colours, if they've set any: [main, accent]. */
   brand?: string[];
 }
@@ -105,6 +121,11 @@ export async function drawGraphic(canvas: HTMLCanvasElement, i: GraphicInput) {
   const band = bandHeight(byline, s);
   const colW = W - pad * 2;
 
+  if (photo && i.layout && i.layout !== "overlay") {
+    drawPhotoFirst(ctx, f, p, i.layout, photo, title, byline, H, s, pad, band);
+    return;
+  }
+
   if (photo) {
     // The photo fills the frame; a deep scrim behind the words, the band across the bottom.
     cover(ctx, photo, 0, 0, W, H - band, 0.5, i.place === "top" ? 0.42 : 0.25);
@@ -130,6 +151,76 @@ export async function drawGraphic(canvas: HTMLCanvasElement, i: GraphicInput) {
   const plan = planTitle(ctx, f, title, colW * 0.9, room, s, 150, 56, 5);
   const y = pad * 1.3 + Math.max(0, (room - plan.h) * 0.38);
   drawTitle(ctx, f, p, title, plan, pad, y, colW, s);
+  drawBand(ctx, f, p, byline, W, H, pad, s);
+}
+
+/** The layouts where the photo is the centrepiece and the words sit around it. */
+function drawPhotoFirst(ctx: CanvasRenderingContext2D, f: Fonts, p: EditorialPalette, asked: Exclude<GraphicLayout, "overlay">, photo: HTMLImageElement, title: TitleBlock, byline: Byline, H: number, s: number, pad: number, band: number) {
+  const colW = W - pad * 2;
+  const bottom = H - band;
+  // A wide frame has no height for words above a photo: the words go beside it instead.
+  const layout = H < 800 ? "rail" : asked;
+  ctx.fillStyle = p.bg[0];
+  ctx.fillRect(0, 0, W, H);
+
+  if (layout === "cover") {
+    // Words in the top part on the colour; the photo fills everything under them and fades up into it,
+    // so the subject is never behind the type.
+    const plan = planTitle(ctx, f, title, colW * 0.94, bottom * (H < 800 ? 0.5 : 0.34), s, 118, 50, 3);
+    const top = pad * 1.15;
+    const textEnd = top + plan.h;
+    const photoTop = textEnd - Math.min(plan.h * 0.35, 90 * s);
+    cover(ctx, photo, 0, photoTop, W, bottom - photoTop, 0.5, 0.3);
+    const fadeLen = Math.min(260 * s, (bottom - photoTop) * 0.35);
+    const g = ctx.createLinearGradient(0, photoTop, 0, photoTop + fadeLen);
+    g.addColorStop(0, p.bg[0]);
+    g.addColorStop(0.35, rgba(p.bg[0], 0.75));
+    g.addColorStop(1, rgba(p.bg[0], 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, photoTop - 1, W, fadeLen + 1);
+    drawTitle(ctx, f, p, title, plan, pad, top, colW, s);
+  } else if (layout === "frame") {
+    // A header block, then the whole photo in a frame with accent corner ticks.
+    const plan = planTitle(ctx, f, title, colW, bottom * (H < 800 ? 0.46 : 0.32), s, 104, 46, 3);
+    const top = pad;
+    drawTitle(ctx, f, p, title, plan, pad, top, colW, s);
+    const fy = top + plan.h + 44 * s;
+    const fh = bottom - fy - pad * 0.7;
+    if (fh > 60) {
+      cover(ctx, photo, pad, fy, colW, fh, 0.5, 0.3);
+      ctx.strokeStyle = rgba(p.ink, 0.18);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pad + 1, fy + 1, colW - 2, fh - 2);
+      const t = 54 * s;
+      const o = 14 * s;
+      ctx.strokeStyle = accentOf(p);
+      ctx.lineWidth = 5 * s;
+      ctx.beginPath();
+      ctx.moveTo(pad - o, fy - o + t);
+      ctx.lineTo(pad - o, fy - o);
+      ctx.lineTo(pad - o + t, fy - o);
+      ctx.moveTo(pad + colW + o - t, fy + fh + o);
+      ctx.lineTo(pad + colW + o, fy + fh + o);
+      ctx.lineTo(pad + colW + o, fy + fh + o - t);
+      ctx.stroke();
+    }
+  } else {
+    // A panel of words down the left; the photo fills the rest, edge to edge, fading into the panel.
+    const wide = H < 800;
+    const pw = W * (wide ? 0.46 : 0.44);
+    cover(ctx, photo, pw, 0, W - pw, bottom, 0.5, 0.3);
+    const g = ctx.createLinearGradient(pw, 0, pw + 90 * s, 0);
+    g.addColorStop(0, p.bg[0]);
+    g.addColorStop(1, rgba(p.bg[0], 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(pw - 1, 0, 90 * s + 1, bottom);
+    const cw = pw - pad - 24 * s;
+    const plan = planTitle(ctx, f, title, cw, bottom - pad * 2, s, wide ? 96 : 92, 40, wide ? 4 : 7);
+    const y = Math.max(pad, (bottom - plan.h) / 2);
+    drawTitle(ctx, f, p, title, plan, pad, y, cw, s);
+    ctx.fillStyle = accentOf(p);
+    ctx.fillRect(pw - 3 * s, pad, 3 * s, Math.max(0, bottom - pad * 2));
+  }
   drawBand(ctx, f, p, byline, W, H, pad, s);
 }
 

@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/media/upload";
-import { canvasBlob, drawGraphic, graphicPalettes, kickerFor, loadImage, splitHeadline, taglineFor, type GraphicPlace, type GraphicTheme } from "@/lib/posts/graphic";
+import { GRAPHIC_LAYOUTS, canvasBlob, drawGraphic, graphicPalettes, kickerFor, loadImage, splitHeadline, taglineFor, type GraphicLayout, type GraphicPlace, type GraphicTheme } from "@/lib/posts/graphic";
 import type { PostAspect, PostImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +25,8 @@ export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { ba
   const [kicker, setKicker] = React.useState(() => kickerFor(profile.idealClient, profile.niche));
   const [subline, setSubline] = React.useState("");
   const [place, setPlace] = React.useState<GraphicPlace>("top");
+  // The photo stays the centrepiece by default; words over the photo is still there to pick.
+  const [layout, setLayout] = React.useState<GraphicLayout>("cover");
   const [showName, setShowName] = React.useState(true);
   const [photo, setPhoto] = React.useState<HTMLImageElement | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -52,9 +54,10 @@ export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { ba
       aspect,
       theme,
       place,
+      layout,
       brand: profile.brandColors,
     }),
-    [headline, subline, split.headline, split.subline, kicker, showName, profile.name, profile.credentials, profile.firm, profile.niche, profile.brandColors, base, photo, aspect, theme, place]
+    [headline, subline, split.headline, split.subline, kicker, showName, profile.name, profile.credentials, profile.firm, profile.niche, profile.brandColors, base, photo, aspect, theme, place, layout]
   );
   const waiting = !!base && !photo;
   React.useEffect(() => {
@@ -109,6 +112,19 @@ export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { ba
           </div>
         </div>
         {base && (
+          <div>
+            <div className="mb-1 text-[12px] font-medium">Layout</div>
+            <div className="flex flex-wrap gap-1.5">
+              {GRAPHIC_LAYOUTS.map((l) => (
+                <button key={l.id} type="button" onClick={() => setLayout(l.id)} aria-pressed={layout === l.id} className={cn("cursor-pointer rounded-full border px-3 py-1 text-[12px] transition", layout === l.id ? "border-primary" : "border-border hover:border-primary/50")}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            {aspect === "16:9" && layout !== "overlay" && <p className="mt-1 text-[12px] text-muted-foreground">On a wide picture the words sit beside the photo.</p>}
+          </div>
+        )}
+        {base && layout === "overlay" && (
           <div>
             <div className="mb-1 text-[12px] font-medium">Where the words sit</div>
             <ToggleGroup type="single" value={place} onValueChange={(v) => v && setPlace(v as GraphicPlace)}>
