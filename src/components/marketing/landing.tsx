@@ -332,7 +332,7 @@ export function Landing() {
               <Eyebrow>Pricing</Eyebrow>
               <H2 accent="a full video team.">Less than the cost of</H2>
               <p className="mt-4 text-[16px] leading-relaxed text-muted-foreground">
-                Scripts, filming, editing, covers and posting in one studio. Pick a plan and try it free.
+                Scripts, filming, editing, covers and posting in one studio. Try it free.
               </p>
             </div>
             <div className="mt-10">
