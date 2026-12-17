@@ -145,6 +145,8 @@ export interface Fonts {
   mont: string;
   /** Playfair Display 700 (+ 900 italic) */
   playfair: string;
+  /** Barlow Condensed 600/700/800: the post graphics' display face */
+  barlow: string;
 }
 
 const FACES: [family: string, file: string, weight: string, style: string][] = [
@@ -156,6 +158,9 @@ const FACES: [family: string, file: string, weight: string, style: string][] = [
   ["Cover Montserrat", "Montserrat_900Black_Italic.ttf", "900", "italic"],
   ["Cover Playfair", "PlayfairDisplay_700Bold.ttf", "700", "normal"],
   ["Cover Playfair", "PlayfairDisplay_900Black_Italic.ttf", "900", "italic"],
+  ["Cover Barlow", "BarlowCondensed_600.woff2", "600", "normal"],
+  ["Cover Barlow", "BarlowCondensed_700.woff2", "700", "normal"],
+  ["Cover Barlow", "BarlowCondensed_800.woff2", "800", "normal"],
 ];
 
 let fontsReady: Promise<Fonts> | null = null;
@@ -175,7 +180,7 @@ export function loadFonts(): Promise<Fonts> {
           const face = new FontFace(family, `url(/fonts/${file})`, { weight, style });
           document.fonts.add(await face.load());
         }),
-        ...["900", "800", "700", "600"].map((w) => document.fonts.load(`${w} 100px ${sans}`)),
+        ...["900", "800", "700", "600", "500", "400"].map((w) => document.fonts.load(`${w} 100px ${sans}`)),
         document.fonts.load(`600 100px ${serif}`),
         document.fonts.load(`italic 600 100px ${serif}`),
       ]);
@@ -186,13 +191,14 @@ export function loadFonts(): Promise<Fonts> {
         bebas: `"Cover Bebas", "Arial Narrow", ${sans}`,
         mont: `"Cover Montserrat", ${sans}`,
         playfair: `"Cover Playfair", ${serif}`,
+        barlow: `"Cover Barlow", "Arial Narrow", ${sans}`,
       };
       // Draw each face once: WebKit can paint the fallback on a canvas's first use of a just-loaded font.
       const warm = document.createElement("canvas");
       warm.width = warm.height = 4;
       const w = warm.getContext("2d");
       if (w)
-        for (const font of [`900 4px ${sans}`, `700 4px ${sans}`, `600 4px ${serif}`, `italic 600 4px ${serif}`, `4px ${f.anton}`, `4px ${f.bebas}`, `900 4px ${f.mont}`, `italic 900 4px ${f.mont}`, `700 4px ${f.playfair}`, `italic 900 4px ${f.playfair}`]) {
+        for (const font of [`900 4px ${sans}`, `700 4px ${sans}`, `600 4px ${serif}`, `italic 600 4px ${serif}`, `4px ${f.anton}`, `4px ${f.bebas}`, `900 4px ${f.mont}`, `italic 900 4px ${f.mont}`, `700 4px ${f.playfair}`, `italic 900 4px ${f.playfair}`, `800 4px ${f.barlow}`, `600 4px ${f.barlow}`, `500 4px ${sans}`, `400 4px ${sans}`]) {
           w.font = font;
           w.fillText("Ag", 0, 4);
         }

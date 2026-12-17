@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/media/upload";
-import { canvasBlob, drawGraphic, loadImage, type GraphicPlace, type GraphicTheme } from "@/lib/posts/graphic";
+import { canvasBlob, drawGraphic, graphicPalettes, kickerFor, loadImage, splitHeadline, taglineFor, type GraphicPlace, type GraphicTheme } from "@/lib/posts/graphic";
 import type { PostAspect, PostImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -20,12 +20,14 @@ import { cn } from "@/lib/utils";
 export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { base?: PostImage; aspect: PostAspect; headline: string; onHeadline: (h: string) => void; onAdd: (img: PostImage) => void }) {
   const { profile } = useStore();
   const canvas = React.useRef<HTMLCanvasElement>(null);
-  const [theme, setTheme] = React.useState<GraphicTheme>("navy");
-  const [place, setPlace] = React.useState<GraphicPlace>("bottom");
+  const palettes = React.useMemo(() => graphicPalettes(profile.brandColors), [profile.brandColors]);
+  const [theme, setTheme] = React.useState<GraphicTheme>(palettes[0].id);
+  const [kicker, setKicker] = React.useState(() => kickerFor(profile.idealClient, profile.niche));
+  const [subline, setSubline] = React.useState("");
+  const [place, setPlace] = React.useState<GraphicPlace>("top");
   const [showName, setShowName] = React.useState(true);
   const [photo, setPhoto] = React.useState<HTMLImageElement | null>(null);
   const [saving, setSaving] = React.useState(false);
-  const hasBrand = /^#[0-9a-f]{6}$/i.test(profile.brandColors?.[0] ?? "");
 
   React.useEffect(() => {
     let alive = true;
@@ -36,18 +38,23 @@ export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { ba
     };
   }, [base]);
 
+  // Two sentences in the headline: the second becomes the accent line unless one is typed.
+  const split = splitHeadline(headline);
   const input = React.useMemo(
     () => ({
-      headline,
+      headline: subline.trim() ? headline : split.headline,
+      subline: subline.trim() || split.subline,
+      kicker,
       name: showName ? profile.name : "",
       sub: showName ? [profile.credentials, profile.firm].filter(Boolean).join(" · ") : "",
+      tagline: showName ? taglineFor(profile.niche) : "",
       photo: base ? photo : null,
       aspect,
       theme,
       place,
       brand: profile.brandColors,
     }),
-    [headline, showName, profile.name, profile.credentials, profile.firm, profile.brandColors, base, photo, aspect, theme, place]
+    [headline, subline, split.headline, split.subline, kicker, showName, profile.name, profile.credentials, profile.firm, profile.niche, profile.brandColors, base, photo, aspect, theme, place]
   );
   const waiting = !!base && !photo;
   React.useEffect(() => {
@@ -82,26 +89,36 @@ export function GraphicMaker({ base, aspect, headline, onHeadline, onAdd }: { ba
           <Input id="graphic-headline" value={headline} onChange={(e) => onHeadline(e.target.value.slice(0, 140))} placeholder="e.g. A Roth conversion isn’t all or nothing" />
           <p className="mt-1 text-[12px] text-muted-foreground">Short reads best: six to ten words.</p>
         </div>
-        {base ? (
+        <div>
+          <label className="mb-1 block text-[12px] font-medium" htmlFor="graphic-sub">Accent line <span className="font-normal text-muted-foreground">(optional)</span></label>
+          <Input id="graphic-sub" value={subline} onChange={(e) => setSubline(e.target.value.slice(0, 80))} placeholder={split.subline || "e.g. Here’s what to do instead."} />
+        </div>
+        <div>
+          <label className="mb-1 block text-[12px] font-medium" htmlFor="graphic-kicker">Small line on top <span className="font-normal text-muted-foreground">(optional)</span></label>
+          <Input id="graphic-kicker" value={kicker} onChange={(e) => setKicker(e.target.value.slice(0, 40))} placeholder="e.g. For business owners" />
+        </div>
+        <div>
+          <div className="mb-1 text-[12px] font-medium">Colours</div>
+          <div className="flex flex-wrap gap-1.5">
+            {palettes.map((p) => (
+              <button key={p.id} type="button" onClick={() => setTheme(p.id)} aria-pressed={theme === p.id} title={p.label} className={cn("flex cursor-pointer items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-[12px] transition", theme === p.id ? "border-primary" : "border-border hover:border-primary/50")}>
+                <span className="size-5 rounded-full" style={{ background: p.bg[0], boxShadow: `inset 0 0 0 4px ${p.bg[0]}, inset 0 0 0 20px ${p.colors[0]}` }} />
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {base && (
           <div>
             <div className="mb-1 text-[12px] font-medium">Where the words sit</div>
             <ToggleGroup type="single" value={place} onValueChange={(v) => v && setPlace(v as GraphicPlace)}>
-              <ToggleGroupItem value="bottom" className="text-[12px]">Bottom</ToggleGroupItem>
               <ToggleGroupItem value="top" className="text-[12px]">Top</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-        ) : (
-          <div>
-            <div className="mb-1 text-[12px] font-medium">Colours</div>
-            <ToggleGroup type="single" value={theme} onValueChange={(v) => v && setTheme(v as GraphicTheme)}>
-              <ToggleGroupItem value="navy" className="text-[12px]">Navy</ToggleGroupItem>
-              <ToggleGroupItem value="light" className="text-[12px]">Light</ToggleGroupItem>
-              {hasBrand && <ToggleGroupItem value="brand" className="text-[12px]">Your brand</ToggleGroupItem>}
+              <ToggleGroupItem value="bottom" className="text-[12px]">Bottom</ToggleGroupItem>
             </ToggleGroup>
           </div>
         )}
         <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px]">
-          <span>Show your name and firm</span>
+          <span>Show your name, firm and niche</span>
           <Switch checked={showName} onCheckedChange={setShowName} />
         </label>
         <Button className="rounded-full" onClick={save} disabled={saving || waiting || !headline.trim()}>

@@ -10,6 +10,7 @@ import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/media/upload";
 import { canvasBlob, loadImage } from "@/lib/posts/graphic";
 import { INFO_PALETTES, brandPalette, drawInfographic, type InfoPalette, type PhotoPlace } from "@/lib/posts/infographic";
+import { taglineFor } from "@/lib/posts/graphic";
 import { HYPOTHETICAL_NOTE, type Infographic } from "@/lib/posts/infographic-spec";
 import type { PostAspect, PostDraft, PostImage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -31,11 +32,11 @@ export function numberFrom(display: string): number | null {
   return Number.isFinite(n) ? n * mult : null;
 }
 
-function Preview({ spec, palette, aspect, name, sub, photo, photoPlace, className }: { spec: Infographic; palette: InfoPalette; aspect: PostAspect; name: string; sub: string; photo: HTMLImageElement | null; photoPlace: PhotoPlace; className?: string }) {
+function Preview({ spec, palette, aspect, name, sub, tagline, photo, photoPlace, className }: { spec: Infographic; palette: InfoPalette; aspect: PostAspect; name: string; sub: string; tagline: string; photo: HTMLImageElement | null; photoPlace: PhotoPlace; className?: string }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
   React.useEffect(() => {
-    if (ref.current) void drawInfographic(ref.current, { spec, palette, aspect, name, sub, photo, photoPlace }).catch(() => {});
-  }, [spec, palette, aspect, name, sub, photo, photoPlace]);
+    if (ref.current) void drawInfographic(ref.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace }).catch(() => {});
+  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace]);
   return <canvas ref={ref} className={cn("block h-auto w-full", className)} aria-label="Preview of the infographic" />;
 }
 
@@ -67,6 +68,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
   const text = post.copy[0]?.text ?? "";
   const name = showName ? profile.name : "";
   const sub = showName ? [profile.credentials, profile.firm].filter(Boolean).join(" · ") : "";
+  const tagline = showName ? taglineFor(profile.niche) : "";
 
   const plan = async () => {
     setBusy("plan");
@@ -95,7 +97,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
     if (!spec || !canvas.current) return;
     setBusy("save");
     try {
-      await drawInfographic(canvas.current, { spec, palette, aspect, name, sub, photo, photoPlace });
+      await drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace });
       const up = await uploadImage(await canvasBlob(canvas.current), "thumbnail", "post-infographic");
       onAdd({ id: up.id, url: up.url, source: "graphic", aspect, headline: spec.headline, infographic: true, baseId: photo && photoId ? photoId : undefined });
       toast.success("Infographic added", { description: "It’s selected for this post." });
@@ -107,13 +109,13 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
   };
 
   React.useEffect(() => {
-    if (spec && canvas.current) void drawInfographic(canvas.current, { spec, palette, aspect, name, sub, photo, photoPlace }).catch(() => {});
-  }, [spec, palette, aspect, name, sub, photo, photoPlace]);
+    if (spec && canvas.current) void drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace }).catch(() => {});
+  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace]);
 
   if (!plans.length || !spec)
     return (
       <div className="rounded-xl border border-dashed border-border p-6 text-center">
-        <div className="mx-auto flex w-fit gap-1.5">{INFO_PALETTES.slice(0, 4).map((p) => <span key={p.id} className="size-5 rounded-full" style={{ background: `linear-gradient(135deg, ${p.bg[0]}, ${p.bg[1]})` }} />)}</div>
+        <div className="mx-auto flex w-fit gap-1.5">{INFO_PALETTES.slice(0, 4).map((p) => <span key={p.id} className="size-5 rounded-full" style={{ background: p.bg[0], boxShadow: `inset 0 0 0 4px ${p.bg[0]}, inset 0 0 0 20px ${p.colors[0]}` }} />)}</div>
         <div className="mt-3 text-[15px] font-semibold">Turn this post into an infographic</div>
         <p className="mx-auto mt-1 max-w-md text-[13px] text-muted-foreground">Big numbers, charts, comparisons and steps in bold colour, made from what your post says. You get three to choose from.</p>
         <Button className="mt-4 rounded-full" onClick={plan} disabled={busy === "plan" || text.trim().length < 20}>{busy === "plan" ? <LoaderCircle className="animate-spin" /> : <Sparkles />} {busy === "plan" ? "Designing…" : "Make infographics"}</Button>
@@ -127,7 +129,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
       <div className="grid grid-cols-3 gap-2">
         {plans.map((p, n) => (
           <button key={n} type="button" onClick={() => choose(n)} aria-pressed={pick === n} className={cn("cursor-pointer overflow-hidden rounded-xl border-2 text-left transition", pick === n ? "border-primary" : "border-transparent opacity-80 hover:opacity-100")}>
-            <Preview spec={n === pick ? spec : p} palette={palette} aspect={aspect} name={name} sub={sub} photo={photo} photoPlace={photoPlace} />
+            <Preview spec={n === pick ? spec : p} palette={palette} aspect={aspect} name={name} sub={sub} tagline={tagline} photo={photo} photoPlace={photoPlace} />
             <span className="block bg-card px-2 py-1 text-[11px] font-medium">{LAYOUT_LABEL[p.layout]}</span>
           </button>
         ))}
@@ -143,7 +145,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
             <div className="flex flex-wrap gap-2">
               {palettes.map((p) => (
                 <button key={p.id} type="button" onClick={() => setPalette(p)} aria-pressed={palette.id === p.id} title={p.label} className={cn("flex cursor-pointer items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 text-[12px] transition", palette.id === p.id ? "border-primary" : "border-border hover:border-primary/50")}>
-                  <span className="size-5 rounded-full" style={{ background: `linear-gradient(135deg, ${p.bg[0]}, ${p.bg[1]})`, boxShadow: `inset 0 0 0 3px ${p.colors[0]}` }} />
+                  <span className="size-5 rounded-full" style={{ background: p.bg[0], boxShadow: `inset 0 0 0 4px ${p.bg[0]}, inset 0 0 0 20px ${p.colors[0]}` }} />
                   {p.label}
                 </button>
               ))}
@@ -162,7 +164,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
                   {(
                     [
                       ["hero", "Across the top"],
-                      ["circle", "In a circle"],
+                      ["circle", "Small, by your name"],
                     ] as const
                   ).map(([v, l]) => (
                     <button key={v} type="button" role="radio" aria-checked={photoPlace === v} onClick={() => setPhotoPlace(v)} className={cn("cursor-pointer rounded-full px-3 py-1 text-[12px] transition", photoPlace === v ? "bg-navy text-navy-foreground dark:bg-primary dark:text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
@@ -212,7 +214,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
           </div>
           {spec.hypothetical && <p className="rounded-lg bg-muted/60 p-2 text-[12px] text-muted-foreground">These figures are an example, so the graphic says so: “{HYPOTHETICAL_NOTE}”</p>}
           <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px]">
-            <span>Show your name and firm</span>
+            <span>Show your name, firm and niche</span>
             <Switch checked={showName} onCheckedChange={setShowName} />
           </label>
           <div className="flex flex-wrap gap-2">
