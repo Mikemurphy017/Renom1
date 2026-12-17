@@ -79,11 +79,11 @@ const FAQ = [
   },
   {
     q: "How does the free trial work?",
-    a: `Start with a ${TRIAL_DAYS}-day free trial on either plan and make up to ${TRIAL_VIDEOS} finished videos. A card is required to start, but you won't be charged until the trial ends, and you can cancel anytime before then from your billing page. Ready sooner? Start your plan early with one click.`,
+    a: `Start with a ${TRIAL_DAYS}-day free trial and make up to ${TRIAL_VIDEOS} finished videos. A card is required to start, but you won't be charged until the trial ends, and you can cancel anytime before then from your billing page. Ready sooner? Start your plan early with one click.`,
   },
   {
-    q: "Can I switch plans or cancel?",
-    a: "Yes. Move between Starter and Pro, or between monthly and annual billing, from your billing page. Cancel anytime; you keep access until the end of the period you've paid for.",
+    q: "Can I switch to annual billing or cancel?",
+    a: "Yes. Switch between monthly and annual billing (two months free) from your billing page. Cancel anytime; you keep access until the end of the period you've paid for.",
   },
   {
     q: "Do I own my videos?",

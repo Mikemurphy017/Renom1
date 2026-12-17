@@ -5,7 +5,7 @@ import { ArrowRight, Check, CreditCard, LoaderCircle, Lock, Sparkles } from "luc
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/lib/store";
-import { PLANS, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, effectiveMonthly, getPlan, money, type BillingInterval, type PlanId } from "@/lib/pricing";
+import { PLAN_HIGHLIGHTS, SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, effectiveMonthly, getPlan, money, type BillingInterval, type PlanId } from "@/lib/pricing";
 import { cn, fmtDate } from "@/lib/utils";
 
 interface Billing {
@@ -181,64 +181,66 @@ export function BillingPage() {
   );
 }
 
-/** No plan yet (or it ended): pick one; annual first. Checkout takes the card; the trial is free. */
+/** No plan yet (or it ended): the one plan, monthly by default, with a link to pay for the year. Checkout takes the card; the trial is free. */
 function ChoosePlan({ ended }: { ended: boolean }) {
   const q = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-  const [interval, setInterval] = React.useState<BillingInterval>(q.get("billing") === "month" ? "month" : "year");
-  const [busy, setBusy] = React.useState<PlanId | null>(null);
-  const preferred = q.get("plan") === "starter" ? "starter" : q.get("plan") === "pro" ? "pro" : null;
-  const annual = interval === "year";
+  const preferred: BillingInterval = q.get("billing") === "year" ? "year" : "month";
+  const [busy, setBusy] = React.useState<BillingInterval | null>(null);
+  const p = getPlan(SALE_PLAN)!;
 
-  const choose = async (plan: PlanId) => {
-    setBusy(plan);
+  const choose = async (interval: BillingInterval) => {
+    setBusy(interval);
     try {
-      window.location.href = (await post<{ url: string }>("/api/billing/checkout", { plan, interval })).url;
+      window.location.href = (await post<{ url: string }>("/api/billing/checkout", { interval })).url;
     } catch (e) {
       toast.error((e as Error).message);
       setBusy(null);
     }
   };
 
+  const yearly = (
+    <>Or pay for the year: {money(p.annual)} (2 months free, save {money(annualSavings(p))})</>
+  );
+
   return (
-    <div className="mx-auto max-w-4xl py-6">
+    <div className="mx-auto max-w-xl py-6">
       <div className="text-center">
-        <h1 className="font-serif text-[34px] leading-tight sm:text-[40px]">{ended ? "Choose a plan to keep going" : "Start your free trial"}</h1>
+        <h1 className="font-serif text-[34px] leading-tight sm:text-[40px]">{ended ? "Pick up where you left off" : "Start your free trial"}</h1>
         <p className="mx-auto mt-2 max-w-xl text-[15px] text-muted-foreground">
-          {ended ? "Your studio, videos and drafts are all saved. Pick a plan to pick up where you left off." : `${TRIAL_DAYS} days free with up to ${TRIAL_VIDEOS} finished videos. Add a card to start; you won’t be charged until the trial ends, and you can cancel anytime before then.`}
+          {ended ? "Your studio, videos and drafts are all saved. Restart your plan to keep going." : `${TRIAL_DAYS} days free with up to ${TRIAL_VIDEOS} finished videos. Add a card to start; you won’t be charged until the trial ends, and you can cancel anytime before then.`}
         </p>
       </div>
-      <div className="mt-7 flex justify-center">
-        <div className="inline-flex items-center rounded-full border border-border bg-card p-1 shadow-soft" role="group" aria-label="Billing">
-          {(["year", "month"] as const).map((i) => (
-            <button key={i} type="button" onClick={() => setInterval(i)} aria-pressed={interval === i} className={cn("flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[14px] font-medium", interval === i ? "bg-navy text-navy-foreground dark:bg-primary dark:text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
-              {i === "year" ? "Annual" : "Monthly"}
-              {i === "year" && <span className="rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">2 months free</span>}
-            </button>
-          ))}
+      <div className="mt-8 rounded-2xl border-2 border-primary bg-card p-6 shadow-soft sm:p-8">
+        <div className="text-[18px] font-semibold">{p.name}</div>
+        <p className="mt-1 text-[14px] text-muted-foreground">{p.tagline}</p>
+        <div className="mt-5 flex items-end gap-2">
+          <span className="font-serif text-[48px] leading-none tnum">{money(preferred === "year" ? p.annual : p.monthly)}</span>
+          <span className="pb-1.5 text-[14px] text-muted-foreground">/ {preferred === "year" ? "year" : "month"}</span>
         </div>
-      </div>
-      <div className="mt-8 grid gap-4 md:grid-cols-2">
-        {PLANS.map((p) => {
-          const pick = preferred ? p.id === preferred : !!p.highlight;
-          return (
-            <div key={p.id} className={cn("flex flex-col rounded-2xl bg-card p-6 shadow-soft", pick ? "border-2 border-primary" : "border border-border")}>
-              <div className="text-[18px] font-semibold">{p.name}</div>
-              <div className="mt-4 flex items-end gap-2">
-                <span className="font-serif text-[48px] leading-none tnum">{money(annual ? effectiveMonthly(p) : p.monthly)}</span>
-                <span className="pb-1.5 text-[14px] text-muted-foreground">/ month</span>
-              </div>
-              <div className="mt-1.5 text-[13px] text-muted-foreground">
-                {annual ? <>Billed annually ({money(p.annual)}/yr) · <span className="font-medium text-success">save {money(annualSavings(p))}</span></> : "Billed monthly"}
-              </div>
-              <ul className="mt-5 flex-1 space-y-2">
-                {p.features.map((f) => <li key={f} className="flex gap-2 text-[13px]"><Check className="mt-0.5 size-3.5 shrink-0 text-primary" /> {f}</li>)}
-              </ul>
-              <Button className="mt-6 h-11 rounded-full" variant={pick ? "default" : "outline"} disabled={!!busy} onClick={() => choose(p.id)}>
-                {busy === p.id ? <LoaderCircle className="animate-spin" /> : null} {ended ? `Choose ${p.name}` : `Start free trial of ${p.name}`}
-              </Button>
-            </div>
-          );
-        })}
+        <div className="mt-1.5 text-[13px] text-muted-foreground">
+          {preferred === "year" ? (
+            <>2 months free, save {money(annualSavings(p))} ·{" "}
+              <button type="button" disabled={!!busy} onClick={() => choose("month")} className="cursor-pointer font-medium text-foreground underline underline-offset-2 hover:text-primary">
+                pay monthly instead ({money(p.monthly)}/mo)
+              </button>
+            </>
+          ) : (
+            <button type="button" disabled={!!busy} onClick={() => choose("year")} className="cursor-pointer text-left underline underline-offset-2 hover:text-foreground">
+              {yearly}
+            </button>
+          )}
+        </div>
+        <ul className="mt-6 space-y-3">
+          {PLAN_HIGHLIGHTS.map(([lead, rest]) => (
+            <li key={lead} className="flex gap-2.5 text-[14px] leading-snug">
+              <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span><span className="font-semibold">{lead}</span> {rest}</span>
+            </li>
+          ))}
+        </ul>
+        <Button className="mt-7 h-12 w-full rounded-full text-[15px]" disabled={!!busy} onClick={() => choose(preferred)}>
+          {busy ? <LoaderCircle className="animate-spin" /> : null} {ended ? `Restart ${p.name}` : "See your first video free"} {!busy && <ArrowRight />}
+        </Button>
       </div>
       <p className="mt-5 flex items-center justify-center gap-1.5 text-[12px] text-muted-foreground"><Lock className="size-3" /> Secure checkout by Stripe. Cancel anytime from this page.</p>
     </div>

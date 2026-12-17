@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
-import { TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, getPlan, money } from "@/lib/pricing";
+import { PLAN_HIGHLIGHTS, SALE_PLAN, TRIAL_DAYS, TRIAL_VIDEOS, annualSavings, getPlan, money } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,19 +11,10 @@ import { cn } from "@/lib/utils";
  * the free trial on monthly billing; the annual link starts it on annual.
  */
 
-// The single plan sold on the pricing page: the Pro plan's prices and Stripe links.
-const plan = getPlan("pro")!;
+// The single plan sold on the pricing page, with its prices and Stripe links.
+const plan = getPlan(SALE_PLAN)!;
 const MONTHLY_HREF = `/signup?plan=${plan.id}&billing=month`;
 const ANNUAL_HREF = `/signup?plan=${plan.id}&billing=year`;
-
-const FEATURES: [string, string][] = [
-  ["Never wonder what to post.", "We give you ideas and scripts in your voice, built around the questions your prospects ask."],
-  ["Show up every week without filming every week.", "Your AI twin makes videos of you, in your own voice."],
-  ["Done-for-you editing.", "Skip the editing software and the learning curve. Record on the teleprompter or upload your own footage, and Renom adds the cuts, captions, studio sound, motion graphics and b-roll. You get a finished, polished video back in minutes."],
-  ["Get through compliance without the back-and-forth.", "A built-in approval workflow, with disclosures added for you."],
-  ["Be everywhere your prospects scroll.", "Covers, AI photos, image posts and copy for every platform, published to your channels with Buffer."],
-  ["Look like the top advisor in your market.", "4K exports and priority support."],
-];
 
 const ROWS: { what: string; other: string }[] = [
   { what: "Ideas and scripts in your voice", other: "Ghostwriter: $800–$2,700/mo" },
@@ -52,8 +43,8 @@ export function PricingPlans() {
     <div>
       {/* The plan */}
       <div className="mx-auto max-w-xl rounded-3xl border-2 border-primary bg-card p-7 shadow-soft sm:p-9">
-        <div className="text-[18px] font-semibold">Renom</div>
-        <p className="mt-1 text-[14px] text-muted-foreground">Become the advisor prospects already know before the first call.</p>
+        <div className="text-[18px] font-semibold">{plan.name}</div>
+        <p className="mt-1 text-[14px] text-muted-foreground">{plan.tagline}</p>
         <div className="mt-6 flex items-end gap-2">
           <span className="font-serif text-[56px] leading-none tnum">{money(plan.monthly)}</span>
           <span className="pb-2 text-[15px] text-muted-foreground">/ month</span>
@@ -66,7 +57,7 @@ export function PricingPlans() {
           : {money(plan.annual)} (2 months free, save {money(annualSavings(plan))})
         </p>
         <ul className="mt-7 space-y-3.5">
-          {FEATURES.map(([lead, rest]) => (
+          {PLAN_HIGHLIGHTS.map(([lead, rest]) => (
             <li key={lead} className="flex gap-2.5 text-[14px] leading-relaxed">
               <Check className="mt-1 size-4 shrink-0 text-primary" />
               <span>

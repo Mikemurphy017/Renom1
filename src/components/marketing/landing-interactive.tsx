@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Captions, FileText, Lightbulb, MonitorPlay, Send, ShieldCheck, Volume2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PLANS, effectiveMonthly, getPlan, money, type BillingInterval, type PlanId } from "@/lib/pricing";
+import { PLANS, SALE_PLAN, effectiveMonthly, getPlan, money, type BillingInterval } from "@/lib/pricing";
 
 /**
  * The two interactive parts of the sales page: the "one flow" step tabs and
@@ -270,17 +270,16 @@ function Slider({ label, value, min, max, step, onChange, format, minLabel, maxL
   );
 }
 
-/** Renom ROI calculator: first-year fees from new clients against the yearly cost of the chosen plan. The visitor's numbers, not ours. */
+/** Renom ROI calculator: first-year fees from new clients against the yearly cost of the plan. The visitor's numbers, not ours. */
 export function RoiCalculator() {
-  const [planId, setPlanId] = React.useState<PlanId>("pro");
-  const [billing, setBilling] = React.useState<BillingInterval>("year");
+  const [billing, setBilling] = React.useState<BillingInterval>("month");
   const [kind, setKind] = React.useState<"aum" | "flat">("aum");
   const [clients, setClients] = React.useState(1);
   const [assets, setAssets] = React.useState("750,000");
   const [fee, setFee] = React.useState(1);
   const [flatFee, setFlatFee] = React.useState("5,000");
 
-  const plan = getPlan(planId) ?? PLANS[PLANS.length - 1];
+  const plan = getPlan(SALE_PLAN) ?? PLANS[PLANS.length - 1];
   const yearly = billing === "year" ? plan.annual : plan.monthly * 12;
   const perClient = kind === "aum" ? (parseNum(assets) * fee) / 100 : parseNum(flatFee);
   const revenue = clients * perClient;
@@ -313,17 +312,7 @@ export function RoiCalculator() {
         )}
       </div>
 
-      <div className="mt-5 text-[13px] font-medium">Plan</div>
-      <div className="mt-1.5 grid grid-cols-2 gap-3">
-        {PLANS.map((p) => (
-          <Choice key={p.id} on={planId === p.id} onClick={() => setPlanId(p.id)}>
-            <span className="font-medium">{p.name}</span>
-            <span className="text-[12px] tnum opacity-80">{money(p.monthly)}/mo</span>
-          </Choice>
-        ))}
-      </div>
-
-      <div className="mt-4 text-[13px] font-medium">Billing</div>
+      <div className="mt-5 text-[13px] font-medium">Billing</div>
       <div className="mt-1.5 grid grid-cols-2 gap-3">
         <Choice on={billing === "year"} onClick={() => setBilling("year")}>
           <span className="font-medium">Annual</span>
