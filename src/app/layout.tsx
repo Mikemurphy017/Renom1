@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Inter } from "next/font/google";
+import { Fraunces, Inter, Outfit } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { StoreProvider } from "@/lib/store";
 import { BRAND, brandCss } from "@/lib/brand";
@@ -9,6 +9,8 @@ import { Celebration } from "@/components/shared/celebration";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// The signed-in app's type (headings and body); the marketing site keeps Inter and Fraunces.
+const outfit = Outfit({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-outfit", display: "swap" });
 const fraunces = Fraunces({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-fraunces", display: "swap", axes: ["SOFT", "WONK", "opsz"] });
 
 export const metadata: Metadata = {
@@ -40,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <style dangerouslySetInnerHTML={{ __html: BRAND_CSS }} />
         </head>
       )}
-      <body className={`${inter.variable} ${fraunces.variable}`}>
+      <body className={`${inter.variable} ${fraunces.variable} ${outfit.variable}`}>
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} disableTransitionOnChange>
           <StoreProvider>
             <TooltipProvider delayDuration={200}>

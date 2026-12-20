@@ -8,7 +8,7 @@ import { Eye } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { usePostingSync } from "@/lib/posting/use-posting";
-import { Navbar } from "./navbar";
+import { Navbar, Sidebar, SIDEBAR_W } from "./navbar";
 import { TabBar } from "./tab-bar";
 import { CommandPalette } from "./command-palette";
 import { NewVideoDialog } from "./new-video-dialog";
@@ -115,17 +115,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     else if (needsSetup) router.replace("/welcome");
   }, [needsPlan, needsSetup, router]);
 
+  // The app's own type and colours (globals.css, body.app-ui); on <body> so dialogs and menus get them too.
+  React.useEffect(() => {
+    document.body.classList.add("app-ui");
+    return () => document.body.classList.remove("app-ui");
+  }, []);
+
   const ctx = React.useMemo(() => ({ openPalette: () => setPalette(true), openNewVideo: () => setNewVideo(true) }), []);
 
   return (
     <ShellContext.Provider value={ctx}>
-      <div className="flex min-h-screen flex-col">
+      <Sidebar />
+      <div className={cn("flex min-h-screen flex-col", SIDEBAR_W)}>
         {/* In the studio, phones get the studio header only. */}
         {account?.viewedBy && <ClientViewBanner name={account.name} email={account.email} />}
         <Navbar className={cn(inStudio && "hidden md:block")} />
         {account?.tempPassword && !account.viewedBy && <TempPasswordBanner />}
         {!inStudio && <TrialBanner />}
-        <main className={cn("flex-1", !inStudio && "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0")}>{hydrated && !needsSetup && !needsPlan ? children : <ShellSkeleton />}</main>
+        <main className={cn("flex-1", !inStudio && "pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0")}>{hydrated && !needsSetup && !needsPlan ? children : <ShellSkeleton />}</main>
       </div>
       {!inStudio && <TabBar />}
       <CommandPalette open={palette} onOpenChange={setPalette} onNewVideo={() => setNewVideo(true)} />

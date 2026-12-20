@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { useStore } from "@/lib/store";
 import { STAGES, stageIndex } from "@/lib/stages";
-import { NAV } from "./nav";
+import { NAV, navLabel } from "./nav";
 
 export function CommandPalette({ open, onOpenChange, onNewVideo }: { open: boolean; onOpenChange: (o: boolean) => void; onNewVideo: () => void }) {
   const router = useRouter();
@@ -38,7 +38,7 @@ export function CommandPalette({ open, onOpenChange, onNewVideo }: { open: boole
             <CommandGroup heading="Pages">
               {NAV.map((n) => (
                 <CommandItem key={n.href} onSelect={() => go(n.href)}>
-                  <n.icon /> {n.href === "/approve" && !requireApproval ? "Archive" : n.label}
+                  <n.icon /> {navLabel(n, requireApproval)}
                 </CommandItem>
               ))}
             </CommandGroup>

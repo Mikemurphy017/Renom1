@@ -194,6 +194,37 @@
   50% { opacity: 0; }
 }
 
+/*
+ * The signed-in app (AppShell puts .app-ui on <body>, so dialogs and menus get it too):
+ * Outfit for everything, bold geometric headings where the marketing site uses the serif,
+ * gold spaced eyebrows, and navy type on gold buttons.
+ */
+body.app-ui {
+  --font-inter: var(--font-outfit);
+  --font-fraunces: var(--font-outfit);
+  --radius: 10px;
+  font-feature-settings: normal;
+}
+body.app-ui {
+  --primary-foreground: #14213a;
+}
+.dark body.app-ui {
+  --primary-foreground: #0b1f3a;
+}
+body.app-ui .font-serif {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+body.app-ui .eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: #94723f;
+}
+.dark body.app-ui .eyebrow {
+  color: var(--primary);
+}
+
 /* Recharts tweaks */
 .recharts-cartesian-grid line { stroke: var(--chart-grid); }
 .recharts-text { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
