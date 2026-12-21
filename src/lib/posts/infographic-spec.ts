@@ -36,7 +36,13 @@ export const HYPOTHETICAL_NOTE = "Hypothetical example for illustration only. No
 
 /** Keeps a spec drawable: trims text and lists to what the layouts have room for, and drops what a layout can't use. */
 export function tidyInfographic(i: Infographic): Infographic | null {
-  const t = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  // Shorten to n characters at a word break, so nothing ends in half a word ("may ge").
+  const t = (s: string | undefined, n: number) => {
+    const v = (s ?? "").replace(/\s+/g, " ").trim();
+    if (v.length <= n) return v;
+    const cut = v.slice(0, n + 1).lastIndexOf(" ");
+    return (cut >= n * 0.4 ? v.slice(0, cut) : v.slice(0, n)).replace(/[\s,;:·–—-]+$/, "");
+  };
   const series = (i.series ?? []).filter((s) => Number.isFinite(s.value)).map((s) => ({ label: t(s.label, 28), value: s.value, display: t(s.display || String(s.value), 14) }));
   const out: Infographic = {
     layout: i.layout,

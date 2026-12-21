@@ -4,6 +4,7 @@ import { inkOn, loadFonts, rgba, type Fonts } from "@/lib/thumbs/kit";
 import { drawEditorialCover } from "./covers/editorial";
 import { drawModernCover } from "./covers/modern";
 import { drawNewsstandCover } from "./covers/newsstand";
+import { personIn, subjectOf, type CoverExtras } from "./covers/shared";
 import type { PostAspect } from "@/lib/types";
 import { HYPOTHETICAL_NOTE, type Infographic } from "./infographic-spec";
 import { PALETTES, accentOf, bandHeight, brandPalette as editorialBrand, cardBackground, cover, display, drawBand, drawTitle, fit, mutedOf, oneLine, planTitle, scrim, spaced, spacedWidth, wrap, type EditorialPalette } from "./editorial";
@@ -47,6 +48,8 @@ export interface InfographicInput {
   photoPlace?: PhotoPlace;
   /** The look of the magazine cover (only used when photoPlace is "cover"). */
   coverStyle?: CoverStyle;
+  /** The big title across the top of a newsstand-style cover (the advisor's firm, say). */
+  masthead?: string;
   palette: InfoPalette;
   aspect: PostAspect;
   name: string;
@@ -83,7 +86,8 @@ function coverLine(i: Infographic): { figure: string; label: string; versus?: { 
  * The magazine cover: the photo fills the card and the words stay few, the kicker and headline across the top
  * on a soft fade, one cover line low down, the advisor's band. Any illustration note or source stays, small.
  */
-function drawMagazine(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, pal: InfoPalette, photo: HTMLImageElement, byline: Parameters<typeof drawBand>[3], H: number, s: number, pad: number, band: number) {
+function drawMagazine(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, pal: InfoPalette, photo: HTMLImageElement, byline: Parameters<typeof drawBand>[3], H: number, s: number, pad: number, band: number, extras?: CoverExtras) {
+  void extras;
   // A light palette has no dark to fade the photo into: use the forest one's for the photo, keep its band.
   const light = inkOn(pal.bg[0], "#000000") !== "#FFFFFF";
   const p = light ? PALETTES[0] : pal;
@@ -481,7 +485,10 @@ export async function drawInfographic(canvas: HTMLCanvasElement, input: Infograp
     right = W - pw - 36 * s;
   } else if (photo && place === "cover") {
     const draw = { newsstand: drawNewsstandCover, editorial: drawEditorialCover, modern: drawModernCover, classic: drawMagazine }[input.coverStyle ?? "classic"] ?? drawMagazine;
-    draw(ctx, f, i, p, photo, byline.name || byline.sub || byline.tagline ? byline : { ...byline, name: " " }, H, s, pad, band || 150 * s);
+    const style = input.coverStyle ?? "classic";
+    const subject = style === "classic" ? null : await subjectOf(photo);
+    const extras = { subject, masthead: (input.masthead ?? "").trim(), person: personIn(subject) };
+    draw(ctx, f, i, p, photo, byline.name || byline.sub || byline.tagline ? byline : { ...byline, name: " " }, H, s, pad, band || 150 * s, extras);
     return;
   } else if (photo && place === "hero") {
     // The photo across the top, the title over its lower edge on a scrim, fading into the colour.
