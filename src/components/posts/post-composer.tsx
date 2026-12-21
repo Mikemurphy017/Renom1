@@ -197,14 +197,15 @@ function Composer({ post, update, profile }: { post: PostDraft; update: (patch: 
 /* ------------------------------------------------------------------ */
 
 type Scene = { id: string; label: string; brief: string };
-/** The picture: an AI photo, an AI photo with a headline graphic on it, a graphic with no photo, or the advisor's own. */
-type Mode = "ai" | "ai-graphic" | "graphic" | "infographic" | "upload";
+/** The picture: an AI photo, a graphic with no photo, an infographic, or the advisor's own.
+ *  (Older posts may hold a photo with a headline graphic on it; it still shows in the gallery and opens on the AI photo panel.) */
+type Mode = "ai" | "graphic" | "infographic" | "upload";
 const SOURCE_LABEL = { ai: "AI", upload: "Yours", graphic: "Graphic" } as const;
 
 function ImageStep({ post, update }: { post: PostDraft; update: (patch: Partial<PostDraft> | ((p: PostDraft) => Partial<PostDraft>)) => void }) {
   const { profile } = useStore();
   const headshots = profile.headshots.filter((h) => h.url);
-  const [mode, setMode] = React.useState<Mode>(() => (post.image?.infographic ? "infographic" : post.image?.source === "graphic" ? (post.image.baseId ? "ai-graphic" : "graphic") : post.image?.source === "upload" ? "upload" : "ai"));
+  const [mode, setMode] = React.useState<Mode>(() => (post.image?.infographic ? "infographic" : post.image?.source === "graphic" ? (post.image.baseId ? "ai" : "graphic") : post.image?.source === "upload" ? "upload" : "ai"));
   const headline = post.graphicHeadline ?? headlineFrom(post.copy[0]?.text ?? "", post.topic);
   const setHeadline = (h: string) => update({ graphicHeadline: h });
   const [scenes, setScenes] = React.useState<Scene[]>([]);
@@ -258,17 +259,13 @@ function ImageStep({ post, update }: { post: PostDraft; update: (patch: Partial<
   };
 
   const gallery = post.images ?? (post.image ? [post.image] : []);
-  // The picture the graphics go on: the chosen one, the one under the chosen graphic, or the newest.
-  const plain = gallery.filter((g) => g.source !== "graphic");
-  const base = post.image && post.image.source !== "graphic" ? post.image : (plain.find((g) => g.id === post.image?.baseId) ?? plain[0]);
 
   return (
-    <Step n={3} title="The picture" desc="A photo of you, a photo with your headline on it, a headline card, or a colourful infographic.">
-      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Kind of picture">
+    <Step n={3} title="The picture" desc="A photo of you, a headline card, or a colourful infographic.">
+      <div className="mb-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Kind of picture">
         {(
           [
             ["ai", Wand2, "AI image", "A photo of you, made from your headshots."],
-            ["ai-graphic", Sparkles, "AI image with graphics", "That photo with your headline and name on it."],
             ["graphic", LayoutTemplate, "Graphic, no image", "Your headline on a clean branded card."],
             ["infographic", ChartColumn, "Infographic", "Charts, big numbers and bold colour, from your post."],
           ] as const
@@ -336,16 +333,6 @@ function ImageStep({ post, update }: { post: PostDraft; update: (patch: Partial<
           {uploading ? "Uploading…" : "Choose a photo (PNG, JPEG or WebP)"}
           <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
-      )}
-
-      {mode === "ai-graphic" && (
-        <div className="mt-4 border-t border-border pt-4">
-          {base ? (
-            <GraphicMaker base={base} aspect={base.aspect ?? aspect} headline={headline} onHeadline={setHeadline} onAdd={add} />
-          ) : (
-            <p className="text-[13px] text-muted-foreground">Make the picture first. Your headline and name then go on it here, with a preview before you use it.</p>
-          )}
-        </div>
       )}
 
       {gallery.length > 0 && (
