@@ -68,12 +68,32 @@ const tone = (p: InfoPalette, n: number) => (n === 0 ? accentOf(p) : n === 1 ? r
 
 function drawStat(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: InfoPalette, b: Box, s: number) {
   const st = i.stat!;
+  // A short landscape panel has more room beside the figure than under it.
+  if (b.w > b.h * 2.25) {
+    const middle = b.x + b.w * 0.45;
+    const cy = b.y + b.h / 2;
+    const px = oneLine(ctx, st.value, num(f), b.w * 0.4, b.h * 0.9, 24 * s);
+    ctx.font = num(f)(px);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    ctx.fillStyle = accentOf(p);
+    ctx.fillText(st.value, b.x, cy + px * 0.34, b.w * 0.4);
+    ctx.fillStyle = rgba(p.ink, 0.3);
+    ctx.fillRect(middle, cy - b.h * 0.32, 2 * s, b.h * 0.64);
+    const font = (size: number) => `500 ${size}px ${f.sans}`;
+    const label = fit(ctx, st.label, font, b.w / 2, b.h, 56 * s, 23 * s, 1.2, 4);
+    ctx.font = font(label.px);
+    ctx.fillStyle = p.ink;
+    label.lines.forEach((line, n) => ctx.fillText(line, middle + b.w * 0.05,
+      cy + (n - (label.lines.length - 1) / 2) * label.lh + label.px * 0.34, b.w / 2));
+    return;
+  }
   const pct = /^(\d{1,3}(?:\.\d+)?)\s*%$/.exec(st.value);
   ctx.textBaseline = "alphabetic";
   ctx.font = `500 ${36 * s}px ${f.sans}`;
   const label = wrap(ctx, st.label, b.w * 0.82).slice(0, 3);
   const labelH = label.length * 46 * s;
-  if (pct && Number(pct[1]) <= 100) {
+  if (pct && Number(pct[1]) <= 100 && b.h - labelH >= 230 * s) {
     // A fine ring that fills to the percentage, the figure inside it.
     const r = Math.min(b.w * 0.3, (b.h - labelH - 50 * s) / 2);
     const cx = b.x + b.w / 2;
@@ -115,85 +135,106 @@ function drawStat(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: In
 
 function drawBars(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: InfoPalette, b: Box, s: number) {
   const rows = i.series;
-  const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
-  const top = rows.reduce((m, r, n) => (Math.abs(r.value) > Math.abs(rows[m].value) ? n : m), 0);
+  const values = rows.map((r) => r.value);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const scale = b.w / (high - low || 1);
+  const zero = b.x - low * scale;
+  const peak = Math.max(high, -low);
   const rowH = Math.min(b.h / rows.length, 190 * s);
   const y0 = b.y + (b.h - rowH * rows.length) / 2;
-  const barH = Math.max(10 * s, Math.min(rowH * 0.2, 30 * s));
-  const valPx = Math.min(64 * s, rowH * 0.42);
+  const barH = Math.min(rowH * 0.16, 24 * s);
+  const valPx = Math.min(64 * s, rowH * 0.43);
   ctx.textBaseline = "alphabetic";
   rows.forEach((r, n) => {
-    const y = y0 + n * rowH;
-    const base = y + rowH * 0.78;
-    const hot = n === top;
+    const y = y0 + (n + 0.72) * rowH;
+    const hot = peak > 0 && Math.abs(r.value) === peak;
     ctx.font = num(f, 700)(valPx);
     ctx.textAlign = "right";
     ctx.fillStyle = hot ? accentOf(p) : p.ink;
-    ctx.fillText(r.display, b.x + b.w, base - barH - 14 * s);
-    const vw = ctx.measureText(r.display).width;
-    ctx.font = `600 ${Math.min(30 * s, rowH * 0.2)}px ${f.sans}`;
+    const vw = Math.min(ctx.measureText(r.display).width, b.w * 0.46);
+    ctx.fillText(r.display, b.x + b.w, y - rowH * 0.12, vw);
+    ctx.font = `600 ${Math.min(32 * s, rowH * 0.34)}px ${f.sans}`;
     ctx.textAlign = "left";
-    ctx.fillStyle = rgba(p.ink, 0.86);
-    const lbl = wrap(ctx, r.label, b.w - vw - 30 * s)[0] ?? "";
-    ctx.fillText(lbl, b.x, base - barH - 16 * s);
-    ctx.fillStyle = rgba(p.ink, 0.09);
-    ctx.fillRect(b.x, base - barH, b.w, barH);
-    ctx.fillStyle = hot ? accentOf(p) : rgba(p.ink, 0.62);
-    ctx.fillRect(b.x, base - barH, Math.max(barH, (Math.abs(r.value) / max) * b.w), barH);
+    ctx.fillStyle = rgba(p.ink, 0.9);
+    ctx.fillText(r.label, b.x, y - rowH * 0.12, b.w - vw - 24 * s);
+    ctx.fillStyle = rgba(p.ink, 0.1);
+    ctx.fillRect(b.x, y, b.w, barH);
+    ctx.fillStyle = hot ? accentOf(p) : rgba(p.ink, 0.64);
+    ctx.fillRect(zero, y, r.value * scale, barH);
+    if (low < 0) {
+      ctx.fillStyle = p.ink;
+      ctx.fillRect(zero - s, y - barH / 4, 2 * s, barH * 1.5);
+    }
   });
 }
 
 function drawDonut(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: InfoPalette, b: Box, s: number) {
   const parts = i.series;
   const total = parts.reduce((a, x) => a + Math.max(0, x.value), 0) || 1;
-  const wide = b.w > b.h * 1.25;
-  const r = wide ? Math.min(b.h / 2 - 6, b.w * 0.24) : Math.min(b.w * 0.28, (b.h * 0.56) / 2);
-  const cx = wide ? b.x + r + 6 : b.x + b.w / 2;
-  const cy = wide ? b.y + b.h / 2 : b.y + r + 6;
-  const lw = r * 0.2;
+  const wide = b.w > b.h * 1.15;
+  const gap = Math.min(54 * s, b.h * 0.07);
+  const r = wide ? Math.min(b.h * 0.48, b.w * 0.235) : Math.min(b.w * 0.38, b.h * 0.28);
+  const rowH = Math.min(94 * s, (wide ? b.h : b.h - 2 * r - gap) / parts.length);
+  const legendH = rowH * parts.length;
+  const cx = wide ? b.x + r : b.x + b.w / 2;
+  const cy = wide ? b.y + b.h / 2 : b.y + (b.h - legendH - gap) / 2;
+  const lw = r * 0.22;
   let a = -Math.PI / 2;
   ctx.lineCap = "butt";
   ctx.lineWidth = lw;
   parts.forEach((x, n) => {
     const sweep = (Math.PI * 2 * Math.max(0, x.value)) / total;
+    // A fixed gap can reverse a tiny arc and make Canvas draw a full turn.
+    const inset = Math.min(0.016, sweep * 0.12);
     ctx.strokeStyle = tone(p, n);
     ctx.beginPath();
-    ctx.arc(cx, cy, r - lw / 2, a + 0.015, a + sweep - 0.015);
+    ctx.arc(cx, cy, r - lw / 2, a + inset, a + sweep - inset);
     ctx.stroke();
     a += sweep;
   });
   const lead = parts[0];
   ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
   ctx.fillStyle = p.ink;
-  const px = oneLine(ctx, lead.display, num(f), (r - lw) * 1.5, r * 0.62, 30);
+  const px = oneLine(ctx, lead.display, num(f), r * 1.2, r * 0.62, 12);
   ctx.font = num(f)(px);
-  ctx.fillText(lead.display, cx, cy + px * 0.34);
-  // Legend: a square, the figure, the label; hairlines between rows.
-  const lx = wide ? cx + r + 60 * s : b.x;
-  const lw2 = wide ? b.x + b.w - lx : b.w;
-  const rowH = wide ? Math.min(100 * s, b.h / parts.length) : Math.min(84 * s, (b.y + b.h - (cy + r + 40 * s)) / parts.length);
-  const ly = wide ? b.y + (b.h - parts.length * rowH) / 2 : cy + r + 40 * s;
+  ctx.fillText(lead.display, cx, cy + px * 0.2, r * 1.2);
+  ctx.font = `600 ${r * 0.15}px ${f.sans}`;
+  ctx.fillStyle = accentOf(p);
+  ctx.fillText(lead.label, cx, cy + r * 0.36, r * 1.14);
+
+  const lx = wide ? cx + r + gap : b.x;
+  const width = b.x + b.w - lx;
+  const ly = wide ? cy - legendH / 2 : cy + r + gap;
+  const dot = Math.min(18 * s, rowH * 0.31);
+  const valueSize = Math.min(44 * s, rowH * 0.61);
+  const labelSize = Math.min(32 * s, rowH * 0.5);
   parts.forEach((x, n) => {
-    const y = ly + n * rowH;
+    const y = ly + (n + 0.5) * rowH;
     if (n) {
-      ctx.fillStyle = rgba(p.ink, 0.12);
-      ctx.fillRect(lx, y, lw2, 1);
+      ctx.fillStyle = rgba(p.ink, 0.14);
+      ctx.fillRect(lx, y - rowH / 2, width, 1);
     }
     ctx.fillStyle = tone(p, n);
-    ctx.fillRect(lx, y + rowH / 2 - 9 * s, 18 * s, 18 * s);
-    ctx.textAlign = "left";
-    ctx.font = num(f, 700)(44 * s);
+    ctx.fillRect(lx, y - dot / 2, dot, dot);
+    ctx.textAlign = "right";
+    ctx.font = num(f, 700)(valueSize);
     ctx.fillStyle = p.ink;
-    ctx.fillText(x.display, lx + 38 * s, y + rowH / 2 + 15 * s);
-    const dw = ctx.measureText(x.display).width;
-    ctx.font = `500 ${28 * s}px ${f.sans}`;
-    ctx.fillStyle = rgba(p.ink, 0.78);
-    ctx.fillText(wrap(ctx, x.label, lw2 - dw - 70 * s)[0] ?? "", lx + 38 * s + dw + 18 * s, y + rowH / 2 + 10 * s);
+    const vw = Math.min(ctx.measureText(x.display).width, width * 0.4);
+    ctx.fillText(x.display, lx + width, y + valueSize * 0.34, vw);
+    ctx.textAlign = "left";
+    ctx.font = `500 ${labelSize}px ${f.sans}`;
+    ctx.fillStyle = rgba(p.ink, 0.88);
+    ctx.fillText(x.label, lx + 2 * dot, y + labelSize * 0.34, width - vw - 3 * dot);
   });
 }
 
 function drawCompare(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: InfoPalette, b: Box, s: number) {
   const c = i.compare!;
+  // Reduce both columns together when a wide card has little vertical space.
+  const rows = Math.max(c.left.points.length, c.right.points.length);
+  s = Math.min(s, b.h / (220 + 64 * rows));
   const gap = 90 * s;
   const cw = (b.w - gap) / 2;
   const mid = b.x + cw + gap / 2;
@@ -223,7 +264,7 @@ function drawCompare(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p:
     y += 44 * s;
     ctx.font = num(f)(vpx);
     ctx.fillStyle = n ? accentOf(p) : p.ink;
-    ctx.fillText(side.value, x, y + vpx * 0.84);
+    ctx.fillText(side.value, x, y + vpx * 0.84, cw);
     y += vpx * 0.9 + 30 * s;
     ctx.fillStyle = n ? accentOf(p) : rgba(p.ink, 0.4);
     ctx.fillRect(x, y, 60 * s, 3 * s);
@@ -255,6 +296,7 @@ function drawCompare(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p:
 }
 
 function drawLine(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: InfoPalette, b: Box, s: number) {
+  s = Math.min(s, b.h / 300);
   const pts = i.series;
   const vals = pts.map((x) => x.value);
   const lo = Math.min(...vals);
@@ -304,23 +346,29 @@ function drawLine(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: In
   });
   ctx.font = `500 ${24 * s}px ${f.sans}`;
   ctx.fillStyle = rgba(p.ink, 0.72);
-  const every = Math.ceil(pts.length / 6);
+  // Reserve space for both endpoints before placing intermediate dates.
+  const last = pts.length - 1;
+  const limit = plot.w * 0.4;
+  const endLeft = X(last) - Math.min(limit, ctx.measureText(pts[last].label).width);
+  let edge = X(0);
   pts.forEach((x, n) => {
-    if (n % every && n !== pts.length - 1) return;
-    ctx.textAlign = n === 0 ? "left" : n === pts.length - 1 ? "right" : "center";
-    ctx.fillText(x.label, X(n), plot.y + plot.h + 42 * s);
+    const width = Math.min(limit, ctx.measureText(x.label).width);
+    if (n && n !== last && (X(n) - width / 2 < edge || X(n) + width / 2 + 16 * s > endLeft)) return;
+    ctx.textAlign = n === 0 ? "left" : n === last ? "right" : "center";
+    ctx.fillText(x.label, X(n), plot.y + plot.h + 42 * s, limit);
+    edge = X(n) + (n ? width / 2 : width) + 16 * s;
   });
   // Where it starts (quiet) and where it ends (the accent).
   const tag = (n: number, hot: boolean) => {
     const x = pts[n];
     const px = (hot ? 58 : 40) * s;
     ctx.font = num(f, hot ? 800 : 700)(px);
-    const w = ctx.measureText(x.display).width;
+    const w = Math.min(b.w * 0.47, ctx.measureText(x.display).width);
     const tx = Math.max(b.x, Math.min(b.x + b.w - w, X(n) - w / 2));
     const ty = Math.max(b.y + px * 0.8, Y(x.value) - 28 * s);
     ctx.textAlign = "left";
     ctx.fillStyle = hot ? c : rgba(p.ink, 0.75);
-    ctx.fillText(x.display, tx, ty);
+    ctx.fillText(x.display, tx, ty, w);
   };
   tag(0, false);
   tag(pts.length - 1, true);
@@ -330,6 +378,7 @@ function drawSteps(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, p: I
   const n = i.steps.length;
   const rowH = Math.min(b.h / n, 220 * s);
   const y0 = b.y + (b.h - rowH * n) / 2;
+  s = Math.min(s, rowH / 80);
   const numPx = Math.min(rowH * 0.56, 96 * s);
   ctx.font = num(f)(numPx);
   const numW = ctx.measureText("00").width + 36 * s;

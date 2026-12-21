@@ -480,55 +480,86 @@ class BarChart(Component):
         self.horiz = p.get("orientation", "auto") == "horizontal" or (p.get("orientation", "auto") == "auto" and (self.c.vertical or n > 6 or any(len(x.get("label", "")) > 14 for x in d)))
         self.ft = self.F("font_semibold", 40); self.fl = self.F("font_regular", 30); self.fv = self.F("font_bold", 32); self.fs = self.F("font_regular", 24)
         self.tl = wrap(self.ft, p.get("title", ""), maxw) if p.get("title") else []
-        self.vmax = max([x["value"] for x in d] + [0]) or 1
+        values = [x["value"] for x in d] + [0]
+        self.low, self.high = min(values), max(values)
+        self.span = self.high - self.low or 1
         self.disp = [x.get("display") or fmt_like(p.get("value_format", "0"), x["value"]) for x in d]
-        th = lh(self.ft) * len(self.tl) + (30 * u * k if self.tl else 0)
-        sh = (24 * u * k + lh(self.fs)) if p.get("source_note") else 0
+        unit = u * k
+        self.notes = wrap(self.fs, p["source_note"], maxw) if p.get("source_note") else []
+        th = lh(self.ft) * len(self.tl) + (30 * unit if self.tl else 0)
+        sh = 24 * unit + lh(self.fs) * len(self.notes) if self.notes else 0
+        # Measure once so changing values never push labels around during a reveal.
+        def fitted(face, strings, width):
+            longest = max((tw(face, v) for v in strings), default=0)
+            return face if longest <= width else font(face.path, int(face.size * width / longest))
+
+        self.fv = fitted(self.fv, self.disp, maxw * (0.42 if self.horiz else 0.92 / n))
+        labels = [x.get("label", "") for x in d]
         if self.horiz:
-            self.lw = min(maxw * 0.34, max([tw(self.fl, x.get("label", "")) for x in d] + [0]) + 24 * u * k)
-            self.rowh = max(lh(self.fl), 46 * u * k) + 22 * u * k
+            label_w = maxw - max((tw(self.fv, v) for v in self.disp), default=0) - 24 * unit
+            self.fl = fitted(self.fl, labels, max(1, label_w))
+            self.rowh = max(lh(self.fl), lh(self.fv)) + 48 * unit
             ch = self.rowh * n
         else:
-            ch = min(maxh - th - sh - lh(self.fl) * 2, 520 * u * k)
-            self.lbl = [wrap(self.fl, x.get("label", ""), maxw / n * 0.9) for x in d]
-            ch += lh(self.fl) * max(len(l) for l in self.lbl) + 20 * u * k + lh(self.fv) + 10 * u * k
+            slot = maxw / n
+            self.lbl = [wrap(self.fl, label, slot * 0.9) for label in labels]
+            self.fl = fitted(self.fl, [l for lines in self.lbl for l in lines], slot * 0.9)
+            self.label_h = lh(self.fl) * max(map(len, self.lbl), default=0) + 20 * unit
+            self.value_h = lh(self.fv) + 10 * unit
+            self.plot_h = max(1, min(maxh - th - sh - self.label_h - self.value_h, 520 * unit))
+            ch = self.plot_h + self.label_h + self.value_h
         self.ch, self.th = ch, th
         self.cue_list = self.cues(n, first=0.25, gap=clamp(self.el.dur * 0.35 / n, 0.15, 0.6))
         return maxw, th + ch + sh
 
     def draw(self, img, ox, oy, t, a):
-        p, u, k, W = self.p, self.u, self.k, self.maxw; d = p.get("data", []); cs = self.cue_list; y = oy
-        for l in self.tl: masked(img, (ox, y), l, self.ft, self.col("text"), clamp(t / 0.45), a); y += lh(self.ft)
-        if self.tl: y += 30 * u * k
-        if self.horiz:
-            bx = ox + self.lw; bw = W - self.lw - tw(self.fv, max(self.disp, key=len)) - 24 * u * k
-            line(img, [(bx, y), (bx, y + self.rowh * len(d))], self.col("muted", 140), max(2, 2 * u * k), a * clamp(t / 0.3))
-            for i, x in enumerate(d):
-                q = ease_out_expo((t - cs[i]) / 0.7); yy = y + i * self.rowh; bh = self.rowh - 22 * u * k
-                hl = x.get("highlight")
-                masked(img, (bx - 20 * u * k, yy + (bh - asc(self.fl)) / 2), x.get("label", ""), self.fl if not hl else self.fv,
-                       self.col("text" if hl else "muted"), clamp((t - cs[i]) / 0.4), a, "right")
-                L = bw * x["value"] / self.vmax * q
-                rect(img, (bx, yy, bx + L, yy + bh), self.col("accent" if hl else "neutral"), min(6 * u, bh / 4), a)
-                text(img, (bx + L + 14 * u * k, yy + (bh - asc(self.fv)) / 2), self.disp[i], self.fv,
-                     self.col("text"), a * clamp((t - cs[i] - 0.35) / 0.3))
-            y += self.rowh * len(d)
-        else:
-            n = len(d); slot = W / n; bw = slot * 0.56
-            lbl_h = lh(self.fl) * max(len(l) for l in self.lbl)
-            base = y + self.ch - lbl_h - 20 * u * k; top = y + lh(self.fv) + 10 * u * k; H = base - top
-            line(img, [(ox, base), (ox + W * ease_out_expo(t / 0.5), base)], self.col("muted", 160), max(2, 2 * u * k), a)
-            for i, x in enumerate(d):
-                q = ease_out_expo((t - cs[i]) / 0.75); cx = ox + slot * (i + 0.5); hl = x.get("highlight")
-                bh = H * x["value"] / self.vmax * q
-                rect(img, (cx - bw / 2, base - bh, cx + bw / 2, base), self.col("accent" if hl else "neutral"), min(6 * u, bw / 6), a)
-                text(img, (cx, base - bh - lh(self.fv) - 4 * u * k), self.disp[i], self.fv, self.col("text"), a * clamp((t - cs[i] - 0.4) / 0.3), align="center")
-                for j, l in enumerate(self.lbl[i]):
-                    text(img, (cx, base + 16 * u * k + j * lh(self.fl)), l, self.fv if hl else self.fl, self.col("text" if hl else "muted"),
-                         a * clamp((t - cs[i]) / 0.4), align="center")
-            y += self.ch
-        if p.get("source_note"):
-            text(img, (ox, y + 24 * u * k), p["source_note"], self.fs, self.col("muted"), a * clamp((t - 0.6) / 0.4))
+        data, unit, width = self.p.get("data", []), self.u * self.k, self.maxw
+        for j, title in enumerate(self.tl):
+            masked(img, (ox, oy + j * lh(self.ft)), title, self.ft, self.col("text"), clamp(t / 0.45), a)
+        y = oy + self.th
+        if not self.horiz:
+            bottom = y + self.value_h + self.plot_h
+            zero = bottom + self.plot_h * self.low / self.span
+            slot = width / max(1, len(data))
+            line(img, [(ox, zero), (ox + width * ease_out_cubic(t / 0.5), zero)],
+                 self.col("muted", 160), max(2, 2 * unit), a)
+
+        for i, x in enumerate(data):
+            elapsed = t - self.cue_list[i]
+            if elapsed < 0:
+                continue
+            progress = ease_out_cubic(elapsed / 0.72)
+            reveal = a * ease_out_cubic(elapsed / 0.32)
+            value_alpha = a * clamp((elapsed - 0.36) / 0.3)
+            highlight = x.get("highlight")
+            fill = self.col("accent" if highlight else "neutral")
+            ink = self.col("text" if highlight else "muted")
+            fraction = x["value"] / self.span
+            if self.horiz:
+                row = y + i * self.rowh
+                text(img, (ox, row + asc(self.fv) - asc(self.fl)), x.get("label", ""), self.fl, ink, reveal)
+                text(img, (ox + width, row), self.disp[i], self.fv, self.col("text"), value_alpha, align="right")
+                top = row + self.rowh - 38 * unit
+                bottom = top + 16 * unit
+                zero = ox - width * self.low / self.span
+                end = zero + width * fraction * progress
+                rect(img, (ox, top, ox + width, bottom), self.col("muted", 48), 4 * unit, reveal)
+                rect(img, (min(zero, end), top, max(zero, end), bottom), fill, 4 * unit, a)
+                if self.low < 0:
+                    line(img, [(zero, top - 4 * unit), (zero, bottom + 4 * unit)], ink, 2 * unit, reveal)
+            else:
+                cx = ox + slot * (i + 0.5)
+                end = zero - self.plot_h * fraction * progress
+                rect(img, (cx - slot * 0.29, min(zero, end), cx + slot * 0.29, max(zero, end)),
+                     fill, 6 * unit, a)
+                # Negative bars descend. Keep their figures above zero, clear of category labels.
+                ty = zero - self.plot_h * max(0, fraction) - self.value_h
+                text(img, (cx, ty), self.disp[i], self.fv, self.col("text"), value_alpha, align="center")
+                for j, label in enumerate(self.lbl[i]):
+                    text(img, (cx, bottom + 16 * unit + j * lh(self.fl)), label, self.fl, ink, reveal, align="center")
+        for j, note in enumerate(self.notes):
+            text(img, (ox, y + self.ch + 24 * unit + j * lh(self.fs)), note, self.fs,
+                 self.col("muted"), a * clamp((t - 0.6) / 0.4))
 
 
 class LineChart(Component):

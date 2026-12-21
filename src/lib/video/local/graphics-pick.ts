@@ -55,7 +55,7 @@ function place(raw: z.infer<typeof GraphicSchema>[], words: TimedWord[], dur: nu
       title: str(r.title, 60),
       kicker: str(r.kicker, 32),
       items: r.items?.map((x) => x.trim().slice(0, 48)).filter(Boolean).slice(0, 5),
-      bars: r.bars?.filter((b) => Number.isFinite(b.value) && b.value >= 0 && b.label.trim()).slice(0, 5).map((b) => ({ label: b.label.trim().slice(0, 24), value: b.value, display: str(b.display, 12) })),
+      bars: r.bars?.filter((b) => Number.isFinite(b.value) && b.label.trim()).slice(0, 5).map((b) => ({ label: b.label.trim().slice(0, 24), value: b.value, display: str(b.display, 12) })),
       illustrative: !!r.illustrative,
       left: r.left ? { label: r.left.label.trim().slice(0, 24), items: r.left.items.map((x) => x.trim().slice(0, 40)).filter(Boolean).slice(0, 3) } : undefined,
       right: r.right ? { label: r.right.label.trim().slice(0, 24), items: r.right.items.map((x) => x.trim().slice(0, 40)).filter(Boolean).slice(0, 3) } : undefined,

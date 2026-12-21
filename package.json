@@ -11,7 +11,8 @@
     "postinstall": "node scripts/fetch-asr-model.mjs || true",
     "test:twin": "esbuild tests/twin.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/twin.test.mjs --log-level=error && node --test .test/twin.test.mjs",
     "test:campaigns": "esbuild tests/campaigns.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/campaigns.test.mjs --log-level=error && node --test .test/campaigns.test.mjs",
-    "test:clips": "esbuild tests/clip-rule.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/clip-rule.test.mjs --log-level=error && node --test .test/clip-rule.test.mjs"
+    "test:clips": "esbuild tests/clip-rule.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/clip-rule.test.mjs --log-level=error && node --test .test/clip-rule.test.mjs",
+    "test:graphics": "esbuild tests/graphics.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/graphics.test.mjs --log-level=error && node --test .test/graphics.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

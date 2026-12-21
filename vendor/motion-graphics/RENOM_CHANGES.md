@@ -65,3 +65,9 @@ Changes made here:
 
 Everything else is as shipped by the skill. When the skill is updated, copy the new
 version over this folder and re-apply the changes above.
+
+- **Signed bar charts** (`scripts/mg_components.py`, `BarChart`). Bars grow from
+  a common zero with a cubic ease. Horizontal charts keep labels and figures
+  above each track. Vertical charts reserve space below zero for losses.
+  Category labels, values and source lines are measured before animation.
+  Explicit transcript cues still control each reveal.

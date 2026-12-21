@@ -113,7 +113,9 @@ const draw = (layer: number, a: number, b: number, x: number, y: number, color: 
   dlg(layer, a, b, "GDraw", `{\\an7\\pos(${n(x)},${n(y)})\\c${assColor(color)}${extra}\\p1}${path}{\\p0}`);
 const text = (layer: number, a: number, b: number, style: string, x: number, y: number, body: string, extra = "", wrapW?: number, W?: number) => {
   const margin = wrapW && W ? Math.max(0, n((W - wrapW) / 2)) : 0;
-  return dlg(layer, a, b, style, `{\\pos(${n(x)},${n(y)})${extra}}${body}`, margin, margin);
+  // libass ignores a move if a position tag has already been set.
+  const position = extra.includes("\\move(") ? "" : `\\pos(${n(x)},${n(y)})`;
+  return dlg(layer, a, b, style, `{${position}${extra}}${body}`, margin, margin);
 };
 /** Type is set larger than a slide would be: these are read on a phone, in a second or two. */
 let SCALE = 1;
@@ -247,30 +249,48 @@ function compareCard(f: Frame, g: Graphic, pal: (typeof PALETTES)[number]): Line
 
 function chartCard(f: Frame, g: Graphic, pal: (typeof PALETTES)[number]): Line[] {
   const { s, e } = inner(g.at, g.at + g.dur);
-  const bars = (g.bars ?? []).filter((b) => Number.isFinite(b.value) && b.value >= 0).slice(0, 5);
+  const bars = (g.bars ?? []).filter((b) => Number.isFinite(b.value)).slice(0, 5);
   const out = heading(f, g, s, e, pal, f.H * (f.vertical ? 0.23 : 0.14));
   if (!bars.length) return out;
-  const max = Math.max(...bars.map((b) => b.value), 1);
+  const values = bars.map((b) => b.value);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
   const areaW = f.W * (f.vertical ? 0.84 : 0.7);
   const x0 = (f.W - areaW) / 2;
   const base = f.H * (f.vertical ? 0.74 : 0.78);
   const maxH = f.H * (f.vertical ? 0.36 : 0.46);
   const slot = areaW / bars.length;
   const bw = Math.min(slot * 0.62, f.vertical ? 200 : 220);
-  // Baseline draws itself.
-  out.push(draw(12, s, e, x0, base, "#FFFFFF", rect(areaW, 4), `\\1a&H60&\\org(${n(x0)},${n(base)})\\fscx0\\t(0,300,\\fscx100)\\fad(0,150)`));
-  const top = bars.reduce((iMax, b, i) => (b.value > bars[iMax].value ? i : iMax), 0);
+  const scale = maxH / (high - low || 1);
+  const zero = base + low * scale;
+  out.push(draw(12, s, e, x0, zero, "#FFFFFF", rect(areaW, 3), `\\1a&H70&\\fscx0\\t(0,340,0.6,\\fscx100)\\fad(0,150)`));
   bars.forEach((b, i) => {
-    const h = Math.max(18, (b.value / max) * maxH);
-    const x = x0 + slot * i + (slot - bw) / 2;
-    const at = s + 0.2 + i * 0.22;
-    const color = i === top ? f.accent : "#FFFFFF";
-    out.push(draw(13, at, e, x, base - h, color, rrect(bw, h, Math.min(18, bw * 0.12)), `${i === top ? "" : "\\1a&H30&"}\\org(${n(x)},${n(base)})\\fscy0\\t(0,520,0.6,\\fscy100)\\fad(0,150)`));
-    const valueText = g.illustrative ? "" : b.display ?? fmtNum(b.value);
-    if (valueText) out.push(text(14, at + 0.4, e, "GText", x + bw / 2, base - h - (f.vertical ? 44 : 38), esc(valueText), `\\fs${fitSize(valueText, slot * 0.95, f.vertical ? 50 : 44, 0.6)}\\fad(200,150)${pop(0, 60)}`));
-    out.push(text(14, at + 0.1, e, "GSemi", x + bw / 2, base + (f.vertical ? 48 : 40), esc(b.label), `\\fs${fitSize(b.label, slot * 0.95, f.vertical ? 36 : 32, 0.55)}\\c${assColor(pal.alt)}\\fad(200,150)`));
+    const h = Math.abs(b.value) * scale;
+    const cx = x0 + slot * (i + 0.5);
+    const at = s + 0.16 + i * 0.16;
+    const hot = Math.abs(b.value) === Math.max(high, -low);
+    const color = hot ? f.accent : "#FFFFFF";
+    // Anchor the shape itself to zero. ASS org controls rotation, not scaling.
+    if (n(h) > 0) {
+      const shape = rrect(bw, h, Math.min(16, bw * 0.12, h / 2));
+      out.push(dlg(13, at, e, "GDraw", `{\\an${b.value < 0 ? 7 : 1}\\pos(${n(cx - bw / 2)},${n(zero)})\\c${assColor(color)}${hot ? "" : "\\1a&H40&"}\\fscy0\\t(0,620,0.55,\\fscy100)\\fad(80,150)\\p1}${shape}{\\p0}`));
+    }
+    const value = g.illustrative ? "" : b.display ?? b.value.toLocaleString("en-US", { maximumSignificantDigits: 15 });
+    const vy = zero - Math.max(b.value, 0) * scale - (f.vertical ? 48 : 42);
+    if (value) out.push(text(14, at + 0.38, e, "GText", cx, vy, esc(value), `\\fs${fitSize(value, slot * 0.94, f.vertical ? 50 : 44, 0.64)}\\fad(220,150)`));
+    // Keep the first line aligned across categories, even when a label wraps.
+    const words = b.label.trim().split(/\s+/);
+    const lines = [words[0]];
+    for (const word of words.slice(1)) {
+      const joined = lines[lines.length - 1] + " " + word;
+      if (joined.length * 24 > slot * 0.94 && lines.length < 2) lines.push(word);
+      else lines[lines.length - 1] = joined;
+    }
+    const longest = lines.reduce((a, b) => a.length > b.length ? a : b);
+    const size = fitSize(longest, slot * 0.94, f.vertical ? 36 : 32, 0.55);
+    out.push(text(14, at, e, "GSemi", cx, base + 22, lines.map(esc).join("\\N"), `\\an8\\fs${size}\\c${assColor(hot ? pal.alt : pal.ink)}\\fad(180,150)`));
   });
-  if (g.illustrative) out.push(text(14, s + 0.6, e, "GSemi", f.W / 2, base + (f.vertical ? 120 : 96), "Illustrative", `\\fs${f.vertical ? 28 : 24}\\1a&H60&\\fad(200,150)`));
+  if (g.illustrative) out.push(text(14, s + 0.6, e, "GSemi", f.W / 2, base + (f.vertical ? 150 : 126), "Illustrative", `\\fs${f.vertical ? 28 : 24}\\1a&H60&\\fad(200,150)`));
   return out;
 }
 
@@ -314,7 +334,6 @@ function statPanel(f: Frame, g: Graphic, pal: (typeof PALETTES)[number], i: numb
   const px = f.vertical ? (f.W - pw) / 2 : i % 2 === 0 ? f.W * 0.56 : f.W * 0.04;
   const py = f.vertical ? f.H * 0.1 : f.H * 0.12;
   const from = f.vertical ? -pw - 40 : i % 2 === 0 ? f.W + 40 : -pw - 40;
-  const d = Math.round((b - a) * 1000);
   const slide = (x: number, y: number) => `\\move(${n(f.vertical ? x : from + (x - px))},${n(f.vertical ? y - 220 : y)},${n(x)},${n(y)},0,300)`;
   const out: Line[] = [
     dlg(20, a, b, "GDraw", `{\\an7${slide(px, py)}\\c${assColor(pal.bg)}\\1a&H18&\\fad(0,200)\\p1}${rrect(pw, ph, 40)}{\\p0}`),
@@ -325,17 +344,22 @@ function statPanel(f: Frame, g: Graphic, pal: (typeof PALETTES)[number], i: numb
   const fmt = (v: number) => `${num.prefix ?? ""}${fmtNum(v, num.decimals ?? 0)}${num.suffix ?? ""}`;
   const finalText = fmt(num.value);
   const size = fitSize(finalText, pw * 0.85, f.vertical ? 150 : 130, 0.5);
-  // Count up over ~0.8 s, then hold.
-  const steps = 14;
-  const t0 = a + 0.25;
-  for (let k = 0; k < steps; k++) {
-    const v = (num.value * (1 - Math.pow(1 - (k + 1) / steps, 3)));
-    const s0 = t0 + (k * 0.8) / steps;
-    const s1 = k === steps - 1 ? b : t0 + ((k + 1) * 0.8) / steps;
-    out.push(text(22, s0, s1, "GBig", cx, ny, esc(k === steps - 1 ? finalText : fmt(num.decimals ? v : Math.round(v))), `\\fs${size}\\c${assColor(f.accent)}${k === steps - 1 ? `\\fad(0,200)${pop(0, 92)}` : ""}`));
+  // Start after the panel lands and leave a steady hold on the exact figure.
+  const t0 = a + Math.min(0.3, g.dur * 0.2);
+  const ramp = Math.min(0.8, g.dur * 0.4);
+  const steps = Math.max(1, Math.round(ramp * 30));
+  let start = t0;
+  let shown = fmt(0);
+  for (let k = 1; k <= steps; k++) {
+    const next = k === steps ? finalText : fmt(num.value * (1 - (1 - k / steps) ** 3));
+    if (next === shown) continue;
+    const end = t0 + (k * ramp) / steps;
+    out.push(text(22, start, end, "GBig", cx, ny, esc(shown), `\\fs${size}\\c${assColor(f.accent)}`));
+    start = end;
+    shown = next;
   }
+  out.push(text(22, start, b, "GBig", cx, ny, esc(finalText), `\\fs${size}\\c${assColor(f.accent)}\\fad(0,200)`));
   out.push(text(22, a + 0.4, b, "GSemi", cx, py + ph * 0.8, esc(num.label), `\\fs${fitSize(num.label, pw * 0.85, f.vertical ? 42 : 36, 0.55)}\\fad(200,200)\\move(${n(cx + 40)},${n(py + ph * 0.8)},${n(cx)},${n(py + ph * 0.8)},0,260)`, pw * 0.9, f.W));
-  void d;
   return out;
 }
 
