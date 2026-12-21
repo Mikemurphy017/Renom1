@@ -177,12 +177,10 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
                     <button key={v} type="button" role="radio" aria-checked={coverStyle === v} onClick={() => setCoverStyle(v)} className={cn("cursor-pointer rounded-full px-3 py-1 text-[12px] transition", coverStyle === v ? "bg-navy text-navy-foreground dark:bg-primary dark:text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
                   ))}
                 </div>
-                {coverStyle !== "classic" && (
-                  <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
-                    Cover title
-                    <Input value={masthead} maxLength={28} onChange={(e) => setMasthead(e.target.value)} placeholder="Your firm" className="h-8 w-44 text-[12px]" />
-                  </label>
-                )}
+                <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                  Cover title
+                  <Input value={masthead} maxLength={28} onChange={(e) => setMasthead(e.target.value)} placeholder="Your firm" className="h-8 w-44 text-[12px]" />
+                </label>
               </div>
             )}
             {!photos.length && <p className="mt-1 text-[12px] text-muted-foreground">Make an AI image first (the “AI image” option above) and it can go on your infographic.</p>}

@@ -4,7 +4,7 @@ import { inkOn, loadFonts, rgba, type Fonts } from "@/lib/thumbs/kit";
 import { drawEditorialCover } from "./covers/editorial";
 import { drawModernCover } from "./covers/modern";
 import { drawNewsstandCover } from "./covers/newsstand";
-import { personIn, subjectOf, type CoverExtras } from "./covers/shared";
+import { personIn, subjectOf } from "./covers/shared";
 import type { PostAspect } from "@/lib/types";
 import { HYPOTHETICAL_NOTE, type Infographic } from "./infographic-spec";
 import { PALETTES, accentOf, bandHeight, brandPalette as editorialBrand, cardBackground, cover, display, drawBand, drawTitle, fit, mutedOf, oneLine, planTitle, scrim, spaced, spacedWidth, wrap, type EditorialPalette } from "./editorial";
@@ -33,9 +33,8 @@ export const PHOTO_PLACES: [PhotoPlace, string][] = [
 ];
 
 /** How a magazine cover is dressed: the original, or one of the newsstand looks. */
-export type CoverStyle = "classic" | "newsstand" | "editorial" | "modern";
+export type CoverStyle = "newsstand" | "editorial" | "modern";
 export const COVER_STYLES: [CoverStyle, string][] = [
-  ["classic", "Classic"],
   ["newsstand", "Bold"],
   ["editorial", "Editorial"],
   ["modern", "Modern"],
@@ -64,93 +63,6 @@ type Box = { x: number; y: number; w: number; h: number };
 const num = (f: Fonts, w = 800) => display(f, w);
 /** Chart colours after the accent: the ink, then quieter tones. */
 const tone = (p: InfoPalette, n: number) => (n === 0 ? accentOf(p) : n === 1 ? rgba(p.ink, 0.86) : n === 2 ? p.colors[3] : mutedOf(p));
-
-/** The one line a magazine cover carries: the figure that matters and a few words, or two values for a comparison. */
-function coverLine(i: Infographic): { figure: string; label: string; versus?: { figure: string; label: string } } | null {
-  const top = (list: Infographic["series"]) => list.reduce((a, b) => (b.value > a.value ? b : a), list[0]);
-  if (i.layout === "stat" && i.stat) return { figure: i.stat.value, label: i.stat.label };
-  if (i.layout === "compare" && i.compare) return { figure: i.compare.left.value, label: i.compare.left.title, versus: { figure: i.compare.right.value, label: i.compare.right.title } };
-  if ((i.layout === "bars" || i.layout === "donut") && i.series.length) {
-    const t = top(i.series);
-    return { figure: t.display, label: t.label };
-  }
-  if (i.layout === "line" && i.series.length) {
-    const last = i.series[i.series.length - 1];
-    return { figure: last.display, label: i.takeaway || last.label };
-  }
-  if (i.layout === "steps" && i.steps.length) return { figure: String(i.steps.length).padStart(2, "0"), label: i.takeaway || "steps to take" };
-  return null;
-}
-
-/**
- * The magazine cover: the photo fills the card and the words stay few, the kicker and headline across the top
- * on a soft fade, one cover line low down, the advisor's band. Any illustration note or source stays, small.
- */
-function drawMagazine(ctx: CanvasRenderingContext2D, f: Fonts, i: Infographic, pal: InfoPalette, photo: HTMLImageElement, byline: Parameters<typeof drawBand>[3], H: number, s: number, pad: number, band: number, extras?: CoverExtras) {
-  void extras;
-  // A light palette has no dark to fade the photo into: use the forest one's for the photo, keep its band.
-  const light = inkOn(pal.bg[0], "#000000") !== "#FFFFFF";
-  const p = light ? PALETTES[0] : pal;
-  const bottom = H - band;
-  cover(ctx, photo, 0, 0, W, bottom, 0.5, 0.3);
-  const fade = (y0: number, y1: number, a: number) => {
-    const g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, rgba(p.bg[0], a));
-    g.addColorStop(1, rgba(p.bg[0], 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, Math.min(y0, y1), W, Math.abs(y1 - y0));
-  };
-
-  const title = { kicker: i.kicker, headline: i.headline };
-  const plan = planTitle(ctx, f, title, W - pad * 2, H * 0.26, s, 112, 52, 3);
-  fade(0, pad * 1.15 + plan.h + 170 * s, 0.9);
-  drawTitle(ctx, f, p, title, plan, pad, pad * 1.15, W - pad * 2, s, "#FFFFFF");
-
-  const note = [i.hypothetical ? HYPOTHETICAL_NOTE : "", i.source ? `Source: ${i.source}` : ""].filter(Boolean).join(" ");
-  ctx.font = `400 ${19 * s}px ${f.sans}`;
-  const noteLines = note ? wrap(ctx, note, W - pad * 2).slice(0, 2) : [];
-  const noteH = noteLines.length ? noteLines.length * 25 * s + 14 * s : 0;
-  const line = coverLine(i);
-  const base = bottom - pad * 0.75 - noteH;
-  fade(bottom, bottom - Math.min(H * 0.42, 520 * s), 0.92);
-
-  if (line) {
-    const accent = accentOf(p);
-    const figPx = line.versus ? 92 * s : 168 * s;
-    const labelW = line.versus ? W * 0.36 : W * 0.46;
-    const block = (fig: string, label: string, x: number, colour: string) => {
-      const lab = fit(ctx, label, (px) => `600 ${px}px ${f.sans}`, labelW, 120 * s, 34 * s, 24 * s, 1.2, 2);
-      ctx.font = num(f)(figPx);
-      let px = figPx;
-      while (ctx.measureText(fig).width > (line.versus ? W * 0.38 : W - pad * 2) && px > 48 * s) ctx.font = num(f)((px -= 4));
-      const labH = lab.lines.length * lab.lh;
-      ctx.textAlign = "left";
-      ctx.fillStyle = colour;
-      ctx.fillText(fig, x, base - labH - 18 * s);
-      ctx.font = `600 ${lab.px}px ${f.sans}`;
-      ctx.fillStyle = "#FFFFFF";
-      lab.lines.forEach((l, n) => ctx.fillText(l, x, base - labH + lab.px * 0.9 + n * lab.lh));
-    };
-    if (line.versus) {
-      block(line.figure, line.label, pad, "#FFFFFF");
-      const mid = W / 2 - 10 * s;
-      ctx.font = `700 ${22 * s}px ${f.sans}`;
-      ctx.fillStyle = accent;
-      ctx.textAlign = "center";
-      ctx.fillText("VS", mid, base - 70 * s);
-      block(line.versus.figure, line.versus.label, mid + 44 * s, accent);
-    } else {
-      block(line.figure, line.label, pad, accent);
-    }
-  }
-  if (noteLines.length) {
-    ctx.font = `400 ${19 * s}px ${f.sans}`;
-    ctx.fillStyle = "rgba(255,255,255,0.7)";
-    ctx.textAlign = "left";
-    noteLines.forEach((l, n) => ctx.fillText(l, pad, bottom - pad * 0.6 - noteH + 20 * s + n * 25 * s));
-  }
-  drawBand(ctx, f, pal, byline, W, H, pad, s);
-}
 
 // ── layouts ──
 
@@ -484,9 +396,8 @@ export async function drawInfographic(canvas: HTMLCanvasElement, input: Infograp
     }
     right = W - pw - 36 * s;
   } else if (photo && place === "cover") {
-    const draw = { newsstand: drawNewsstandCover, editorial: drawEditorialCover, modern: drawModernCover, classic: drawMagazine }[input.coverStyle ?? "classic"] ?? drawMagazine;
-    const style = input.coverStyle ?? "classic";
-    const subject = style === "classic" ? null : await subjectOf(photo);
+    const draw = { newsstand: drawNewsstandCover, editorial: drawEditorialCover, modern: drawModernCover }[input.coverStyle ?? "editorial"] ?? drawEditorialCover;
+    const subject = await subjectOf(photo);
     const extras = { subject, masthead: (input.masthead ?? "").trim(), person: personIn(subject) };
     draw(ctx, f, i, p, photo, byline.name || byline.sub || byline.tagline ? byline : { ...byline, name: " " }, H, s, pad, band || 150 * s, extras);
     return;
