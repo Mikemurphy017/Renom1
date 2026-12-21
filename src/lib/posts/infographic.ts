@@ -1,6 +1,9 @@
 "use client";
 
 import { inkOn, loadFonts, rgba, type Fonts } from "@/lib/thumbs/kit";
+import { drawEditorialCover } from "./covers/editorial";
+import { drawModernCover } from "./covers/modern";
+import { drawNewsstandCover } from "./covers/newsstand";
 import type { PostAspect } from "@/lib/types";
 import { HYPOTHETICAL_NOTE, type Infographic } from "./infographic-spec";
 import { PALETTES, accentOf, bandHeight, brandPalette as editorialBrand, cardBackground, cover, display, drawBand, drawTitle, fit, mutedOf, oneLine, planTitle, scrim, spaced, spacedWidth, wrap, type EditorialPalette } from "./editorial";
@@ -28,11 +31,22 @@ export const PHOTO_PLACES: [PhotoPlace, string][] = [
   ["circle", "Small, by your name"],
 ];
 
+/** How a magazine cover is dressed: the original, or one of the newsstand looks. */
+export type CoverStyle = "classic" | "newsstand" | "editorial" | "modern";
+export const COVER_STYLES: [CoverStyle, string][] = [
+  ["classic", "Classic"],
+  ["newsstand", "Bold"],
+  ["editorial", "Editorial"],
+  ["modern", "Modern"],
+];
+
 export interface InfographicInput {
   spec: Infographic;
   /** A photo of the advisor (an AI image) to put on it, and where (PhotoPlace). */
   photo?: HTMLImageElement | null;
   photoPlace?: PhotoPlace;
+  /** The look of the magazine cover (only used when photoPlace is "cover"). */
+  coverStyle?: CoverStyle;
   palette: InfoPalette;
   aspect: PostAspect;
   name: string;
@@ -466,7 +480,8 @@ export async function drawInfographic(canvas: HTMLCanvasElement, input: Infograp
     }
     right = W - pw - 36 * s;
   } else if (photo && place === "cover") {
-    drawMagazine(ctx, f, i, p, photo, byline.name || byline.sub || byline.tagline ? byline : { ...byline, name: " " }, H, s, pad, band || 150 * s);
+    const draw = { newsstand: drawNewsstandCover, editorial: drawEditorialCover, modern: drawModernCover, classic: drawMagazine }[input.coverStyle ?? "classic"] ?? drawMagazine;
+    draw(ctx, f, i, p, photo, byline.name || byline.sub || byline.tagline ? byline : { ...byline, name: " " }, H, s, pad, band || 150 * s);
     return;
   } else if (photo && place === "hero") {
     // The photo across the top, the title over its lower edge on a scrim, fading into the colour.

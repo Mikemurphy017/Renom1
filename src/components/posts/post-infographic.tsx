@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/media/upload";
 import { canvasBlob, loadImage } from "@/lib/posts/graphic";
-import { INFO_PALETTES, PHOTO_PLACES, brandPalette, drawInfographic, type InfoPalette, type PhotoPlace } from "@/lib/posts/infographic";
+import { COVER_STYLES, INFO_PALETTES, PHOTO_PLACES, brandPalette, drawInfographic, type CoverStyle, type InfoPalette, type PhotoPlace } from "@/lib/posts/infographic";
 import { taglineFor } from "@/lib/posts/graphic";
 import { HYPOTHETICAL_NOTE, type Infographic } from "@/lib/posts/infographic-spec";
 import type { PostAspect, PostDraft, PostImage } from "@/lib/types";
@@ -32,11 +32,11 @@ export function numberFrom(display: string): number | null {
   return Number.isFinite(n) ? n * mult : null;
 }
 
-function Preview({ spec, palette, aspect, name, sub, tagline, photo, photoPlace, className }: { spec: Infographic; palette: InfoPalette; aspect: PostAspect; name: string; sub: string; tagline: string; photo: HTMLImageElement | null; photoPlace: PhotoPlace; className?: string }) {
+function Preview({ spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle, className }: { spec: Infographic; palette: InfoPalette; aspect: PostAspect; name: string; sub: string; tagline: string; photo: HTMLImageElement | null; photoPlace: PhotoPlace; coverStyle: CoverStyle; className?: string }) {
   const ref = React.useRef<HTMLCanvasElement>(null);
   React.useEffect(() => {
-    if (ref.current) void drawInfographic(ref.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace }).catch(() => {});
-  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace]);
+    if (ref.current) void drawInfographic(ref.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle }).catch(() => {});
+  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle]);
   return <canvas ref={ref} className={cn("block h-auto w-full", className)} aria-label="Preview of the infographic" />;
 }
 
@@ -54,6 +54,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
   const photos = (post.images ?? (post.image ? [post.image] : [])).filter((g) => g.source !== "graphic");
   const [photoId, setPhotoId] = React.useState<string>(() => (post.image?.infographic && post.image.baseId ? post.image.baseId : (photos.find((g) => g.source === "ai") ?? photos[0])?.id ?? ""));
   const [photoPlace, setPhotoPlace] = React.useState<PhotoPlace>("cover");
+  const [coverStyle, setCoverStyle] = React.useState<CoverStyle>("editorial");
   const [photo, setPhoto] = React.useState<HTMLImageElement | null>(null);
   const photoUrl = photos.find((g) => g.id === photoId)?.url;
   React.useEffect(() => {
@@ -97,7 +98,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
     if (!spec || !canvas.current) return;
     setBusy("save");
     try {
-      await drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace });
+      await drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle });
       const up = await uploadImage(await canvasBlob(canvas.current), "thumbnail", "post-infographic");
       onAdd({ id: up.id, url: up.url, source: "graphic", aspect, headline: spec.headline, infographic: true, baseId: photo && photoId ? photoId : undefined });
       toast.success("Infographic added", { description: "It’s selected for this post." });
@@ -109,8 +110,8 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
   };
 
   React.useEffect(() => {
-    if (spec && canvas.current) void drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace }).catch(() => {});
-  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace]);
+    if (spec && canvas.current) void drawInfographic(canvas.current, { spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle }).catch(() => {});
+  }, [spec, palette, aspect, name, sub, tagline, photo, photoPlace, coverStyle]);
 
   if (!plans.length || !spec)
     return (
@@ -129,7 +130,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
       <div className="grid grid-cols-3 gap-2">
         {plans.map((p, n) => (
           <button key={n} type="button" onClick={() => choose(n)} aria-pressed={pick === n} className={cn("cursor-pointer overflow-hidden rounded-xl border-2 text-left transition", pick === n ? "border-primary" : "border-transparent opacity-80 hover:opacity-100")}>
-            <Preview spec={n === pick ? spec : p} palette={palette} aspect={aspect} name={name} sub={sub} tagline={tagline} photo={photo} photoPlace={photoPlace} />
+            <Preview spec={n === pick ? spec : p} palette={palette} aspect={aspect} name={name} sub={sub} tagline={tagline} photo={photo} photoPlace={photoPlace} coverStyle={coverStyle} />
             <span className="block bg-card px-2 py-1 text-[11px] font-medium">{LAYOUT_LABEL[p.layout]}</span>
           </button>
         ))}
@@ -167,6 +168,16 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
                 </div>
               )}
             </div>
+            {photoId && photoPlace === "cover" && aspect !== "16:9" && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="text-[12px] text-muted-foreground">Cover style</span>
+                <div className="flex flex-wrap gap-0.5 rounded-2xl border border-border p-0.5" role="radiogroup" aria-label="Cover style">
+                  {COVER_STYLES.map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={coverStyle === v} onClick={() => setCoverStyle(v)} className={cn("cursor-pointer rounded-full px-3 py-1 text-[12px] transition", coverStyle === v ? "bg-navy text-navy-foreground dark:bg-primary dark:text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             {!photos.length && <p className="mt-1 text-[12px] text-muted-foreground">Make an AI image first (the “AI image” option above) and it can go on your infographic.</p>}
           </div>
           <div>
