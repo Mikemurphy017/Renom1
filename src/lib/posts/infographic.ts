@@ -16,11 +16,21 @@ export const INFO_PALETTES: InfoPalette[] = PALETTES;
 /** The advisor's brand colours as a palette, if they've set them. */
 export const brandPalette = (brand?: string[]): InfoPalette | null => editorialBrand(brand);
 
-export type PhotoPlace = "hero" | "circle";
+/**
+ * Where the advisor's photo goes. "cover" and "side" keep the whole photo clear of type
+ * (the magazine looks); "hero" puts the title over its lower edge; "circle" is small in the band.
+ */
+export type PhotoPlace = "cover" | "side" | "hero" | "circle";
+export const PHOTO_PLACES: [PhotoPlace, string][] = [
+  ["cover", "Magazine cover"],
+  ["side", "Side panel"],
+  ["hero", "Words over the photo"],
+  ["circle", "Small, by your name"],
+];
 
 export interface InfographicInput {
   spec: Infographic;
-  /** A photo of the advisor (an AI image) to put on it, and how: across the top, or small in the footer band. */
+  /** A photo of the advisor (an AI image) to put on it, and where (PhotoPlace). */
   photo?: HTMLImageElement | null;
   photoPlace?: PhotoPlace;
   palette: InfoPalette;
@@ -37,6 +47,26 @@ type Box = { x: number; y: number; w: number; h: number };
 const num = (f: Fonts, w = 800) => display(f, w);
 /** Chart colours after the accent: the ink, then quieter tones. */
 const tone = (p: InfoPalette, n: number) => (n === 0 ? accentOf(p) : n === 1 ? rgba(p.ink, 0.86) : n === 2 ? p.colors[3] : mutedOf(p));
+
+/** The whole photo in a rectangle with a hairline and accent corner ticks (the magazine frame). */
+function framedPhoto(ctx: CanvasRenderingContext2D, p: InfoPalette, photo: HTMLImageElement, x: number, y: number, w: number, h: number, s: number) {
+  cover(ctx, photo, x, y, w, h, 0.5, 0.3);
+  ctx.strokeStyle = rgba(p.ink, 0.18);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  const t = 46 * s;
+  const o = 12 * s;
+  ctx.strokeStyle = accentOf(p);
+  ctx.lineWidth = 5 * s;
+  ctx.beginPath();
+  ctx.moveTo(x - o, y - o + t);
+  ctx.lineTo(x - o, y - o);
+  ctx.lineTo(x - o + t, y - o);
+  ctx.moveTo(x + w + o - t, y + h + o);
+  ctx.lineTo(x + w + o, y + h + o);
+  ctx.lineTo(x + w + o, y + h + o - t);
+  ctx.stroke();
+}
 
 // ── layouts ──
 
@@ -343,43 +373,59 @@ export async function drawInfographic(canvas: HTMLCanvasElement, input: Infograp
   cardBackground(ctx, p, W, H, s);
 
   const photo = input.photo && input.photo.naturalWidth ? input.photo : null;
-  const place = photo ? (input.photoPlace ?? "hero") : null;
+  // Only a tall (4:5) post has the height for a photo between the title and the chart; square and wide ones put it down the side.
+  const asked = photo ? (input.photoPlace ?? "cover") : null;
+  const place = asked === "cover" && H < 1200 ? "side" : asked;
   const byline = { name: input.name, sub: input.sub, tagline: input.tagline, photo: place === "circle" ? photo : null };
   const band = bandHeight(byline, s) || (place === "circle" ? 150 * s : 0);
   let right = W - pad;
   let y = pad * 1.15;
+  let placed = false;
   const title = { kicker: i.kicker, headline: i.headline };
   // On a light palette over a photo the title needs the dark type.
   const dark = inkOn(p.bg[0], "#000000") === "#FFFFFF";
 
-  if (photo && place === "hero") {
-    if (wide) {
-      // The photo down the right side, fading into the colour.
-      const pw = W * 0.38;
-      cover(ctx, photo, W - pw, 0, pw, H - band, 0.5, 0.3);
-      const g = ctx.createLinearGradient(W - pw, 0, W - pw * 0.5, 0);
-      g.addColorStop(0, p.bg[0]);
-      g.addColorStop(1, rgba(p.bg[0], 0));
-      ctx.fillStyle = g;
-      ctx.fillRect(W - pw - 1, 0, pw * 0.5 + 1, H - band);
-      right = W - pw - 10 * s;
-    } else {
-      // The photo across the top, the title over its lower edge on a scrim, fading into the colour.
-      const ph = H * 0.44;
-      cover(ctx, photo, 0, 0, W, ph, 0.5, 0.22);
-      const plan = planTitle(ctx, f, title, W - pad * 2, ph * 0.6, s, 96, 48, 3);
-      const fade = ctx.createLinearGradient(0, ph * 0.35, 0, ph);
-      fade.addColorStop(0, rgba(p.bg[0], 0));
-      fade.addColorStop(1, p.bg[0]);
-      ctx.fillStyle = fade;
-      ctx.fillRect(0, ph * 0.35, W, ph * 0.65 + 1);
-      if (dark) scrim(ctx, p, W, ph, plan.h + 120 * s, false, 0.55);
-      drawTitle(ctx, f, p, title, plan, pad, ph - plan.h + 10 * s, W - pad * 2, s);
-      y = ph + 50 * s;
+  if (photo && (place === "side" || (place === "hero" && wide))) {
+    // The photo down the right side, edge to edge, fading into the colour; the words and chart beside it.
+    const pw = W * (place === "side" ? (wide ? 0.4 : H < 1200 ? 0.4 : 0.42) : 0.38);
+    cover(ctx, photo, W - pw, 0, pw, H - band, 0.5, 0.3);
+    const g = ctx.createLinearGradient(W - pw, 0, W - pw + 90 * s, 0);
+    g.addColorStop(0, p.bg[0]);
+    g.addColorStop(1, rgba(p.bg[0], 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(W - pw - 1, 0, 90 * s + 1, H - band);
+    if (place === "side") {
+      ctx.fillStyle = accentOf(p);
+      ctx.fillRect(W - pw - 3 * s, pad, 3 * s, Math.max(0, H - band - pad * 2));
     }
+    right = W - pw - 36 * s;
+  } else if (photo && place === "cover") {
+    // The title on the colour, then the whole photo framed, then the chart: nothing sits on the photo.
+    const plan = planTitle(ctx, f, title, W - pad * 2, H * 0.22, s, 96, 46, 3);
+    drawTitle(ctx, f, p, title, plan, pad, y, W - pad * 2, s);
+    const fy = y + plan.h + 40 * s;
+    const room = H - band - pad * 0.7 - fy;
+    const fh = Math.min(H * 0.36, Math.max(H * 0.24, room * 0.5));
+    framedPhoto(ctx, p, photo, pad, fy, W - pad * 2, fh, s);
+    y = fy + fh + 52 * s;
+    placed = true;
+  } else if (photo && place === "hero") {
+    // The photo across the top, the title over its lower edge on a scrim, fading into the colour.
+    const ph = H * 0.44;
+    cover(ctx, photo, 0, 0, W, ph, 0.5, 0.22);
+    const plan = planTitle(ctx, f, title, W - pad * 2, ph * 0.6, s, 96, 48, 3);
+    const fade = ctx.createLinearGradient(0, ph * 0.35, 0, ph);
+    fade.addColorStop(0, rgba(p.bg[0], 0));
+    fade.addColorStop(1, p.bg[0]);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, ph * 0.35, W, ph * 0.65 + 1);
+    if (dark) scrim(ctx, p, W, ph, plan.h + 120 * s, false, 0.55);
+    drawTitle(ctx, f, p, title, plan, pad, ph - plan.h + 10 * s, W - pad * 2, s);
+    y = ph + 50 * s;
+    placed = true;
   }
-  if (y === pad * 1.15) {
-    const plan = planTitle(ctx, f, title, right - pad, wide ? H * 0.36 : H * 0.27, s, 104, 48, 3);
+  if (!placed) {
+    const plan = planTitle(ctx, f, title, right - pad, wide ? H * 0.36 : H * 0.27, s, place === "side" ? 84 : 104, 44, place === "side" ? 4 : 3);
     drawTitle(ctx, f, p, title, plan, pad, y, right - pad, s);
     y += plan.h + 56 * s;
   }

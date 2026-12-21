@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/media/upload";
 import { canvasBlob, loadImage } from "@/lib/posts/graphic";
-import { INFO_PALETTES, brandPalette, drawInfographic, type InfoPalette, type PhotoPlace } from "@/lib/posts/infographic";
+import { INFO_PALETTES, PHOTO_PLACES, brandPalette, drawInfographic, type InfoPalette, type PhotoPlace } from "@/lib/posts/infographic";
 import { taglineFor } from "@/lib/posts/graphic";
 import { HYPOTHETICAL_NOTE, type Infographic } from "@/lib/posts/infographic-spec";
 import type { PostAspect, PostDraft, PostImage } from "@/lib/types";
@@ -53,7 +53,7 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
   // The post's own pictures (AI images and uploads) can go on the infographic.
   const photos = (post.images ?? (post.image ? [post.image] : [])).filter((g) => g.source !== "graphic");
   const [photoId, setPhotoId] = React.useState<string>(() => (post.image?.infographic && post.image.baseId ? post.image.baseId : (photos.find((g) => g.source === "ai") ?? photos[0])?.id ?? ""));
-  const [photoPlace, setPhotoPlace] = React.useState<PhotoPlace>("hero");
+  const [photoPlace, setPhotoPlace] = React.useState<PhotoPlace>("cover");
   const [photo, setPhoto] = React.useState<HTMLImageElement | null>(null);
   const photoUrl = photos.find((g) => g.id === photoId)?.url;
   React.useEffect(() => {
@@ -160,13 +160,8 @@ export function InfographicMaker({ post, aspect, onAdd, onPlans }: { post: PostD
                 <button key={g.id} type="button" onClick={() => setPhotoId(g.id)} aria-pressed={photoId === g.id} className={cn("relative size-14 cursor-pointer overflow-hidden rounded-lg border-2", photoId === g.id ? "border-primary" : "border-transparent opacity-75 hover:opacity-100")}><img src={g.url} alt={g.source === "ai" ? "AI image" : "Your picture"} className="absolute inset-0 h-full w-full object-cover" /></button>
               ))}
               {photoId && (
-                <div className="inline-flex rounded-full border border-border p-0.5" role="radiogroup" aria-label="Where the photo goes">
-                  {(
-                    [
-                      ["hero", "Across the top"],
-                      ["circle", "Small, by your name"],
-                    ] as const
-                  ).map(([v, l]) => (
+                <div className="flex flex-wrap gap-0.5 rounded-2xl border border-border p-0.5" role="radiogroup" aria-label="Where the photo goes">
+                  {PHOTO_PLACES.map(([v, l]) => (
                     <button key={v} type="button" role="radio" aria-checked={photoPlace === v} onClick={() => setPhotoPlace(v)} className={cn("cursor-pointer rounded-full px-3 py-1 text-[12px] transition", photoPlace === v ? "bg-navy text-navy-foreground dark:bg-primary dark:text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
                   ))}
                 </div>

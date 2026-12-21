@@ -45,23 +45,20 @@ function videoState(v: Video, withReviewer: boolean): { sub: string; pill: strin
   return { sub: `Writing the script · ${when}`, pill: "Draft", cls: "bg-muted text-foreground/80" };
 }
 
-const Chip = ({ children }: { children: React.ReactNode }) => <span className="rounded-full bg-[#F1EDE5] px-3 py-1 text-[13px] text-foreground/80 dark:bg-white/[0.06]">{children}</span>;
-
-function ActionCard({ art, icon: Icon, eyebrow, title, body, chips, action }: { art: React.ReactNode; icon: React.ElementType; eyebrow: string; title: string; body: string; chips: React.ReactNode; action: React.ReactNode }) {
+function ActionCard({ art, icon: Icon, eyebrow, title, action }: { art: React.ReactNode; icon: React.ElementType; eyebrow: string; title: string; action: React.ReactNode }) {
   return (
     <section className="flex flex-col rounded-[22px] border border-border bg-card p-3 shadow-soft">
       <div className="h-[184px] overflow-hidden rounded-2xl">{art}</div>
       <div className="flex flex-1 flex-col px-3 pt-5 pb-3 sm:px-4">
         <div className="eyebrow flex items-center gap-2"><Icon className="size-[18px]" strokeWidth={1.8} /> {eyebrow}</div>
         <h2 className="mt-3 font-serif text-[24px] leading-tight">{title}</h2>
-        <p className="mt-2.5 text-[15px] leading-relaxed text-muted-foreground">{body}</p>
-        <div className="mt-4 mb-6 flex flex-wrap gap-2">{chips}</div>
-        <div className="mt-auto">{action}</div>
+        <div className="mt-auto pt-6">{action}</div>
       </div>
     </section>
   );
 }
 
+// Each card has room under its button for a line (the video card's upload link) so the buttons line up.
 const BTN = "flex h-[52px] w-full cursor-pointer items-center justify-center rounded-full text-[16px] font-semibold transition-colors";
 
 export default function HomePage() {
@@ -95,9 +92,6 @@ export default function HomePage() {
     const k = dayKey(it.at);
     byDay.set(k, [...(byDay.get(k) ?? []), it.mark]);
   }
-  const thisWeek = week.flatMap((d) => byDay.get(dayKey(d)) ?? []);
-  const scheduledCount = thisWeek.filter((m) => m === "scheduled").length;
-  const reviewCount = thisWeek.filter((m) => m === "review").length;
   const upcoming = items.filter((i) => dayKey(i.at) >= todayKey && (!i.timed || i.at >= now || dayKey(i.at) === todayKey)).filter((i) => !(i.timed && i.at < now)).sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, 3);
 
   const inProgress = videos.filter(inPipeline).filter((v) => v.status === "in_progress").sort((a, b) => b.lastEdited.localeCompare(a.lastEdited) || stageIndex(b.stage) - stageIndex(a.stage)).slice(0, 3);
@@ -121,8 +115,6 @@ export default function HomePage() {
           icon={VideoIcon}
           eyebrow="Video"
           title="Make a video"
-          body="We write the script in your voice, you read it on the teleprompter, and we hand back a finished edit in under 10 minutes."
-          chips={["1 Script", "2 Record", "3 Edit", "4 Share"].map((c) => <Chip key={c}>{c}</Chip>)}
           action={
             <>
               <button type="button" onClick={openNewVideo} className={cn(BTN, "bg-primary text-[#14213a] hover:bg-primary-hover")}>Start a new video</button>
@@ -150,9 +142,7 @@ export default function HomePage() {
           icon={Share2}
           eyebrow="Social post"
           title="Create a social post"
-          body="Turn a finished video into a captioned post with cover and copy, then post now or schedule it. Disclosures are added for you."
-          chips={["LinkedIn", "Instagram", "+2 more"].map((c) => <Chip key={c}>{c}</Chip>)}
-          action={<Link href="/posts" className={cn(BTN, "bg-[#13213f] text-white hover:bg-[#1d3157] dark:bg-[#c9d3e2] dark:text-[#0b1f3a]")}>Create a post</Link>}
+          action={<><Link href="/posts" className={cn(BTN, "bg-[#13213f] text-white hover:bg-[#1d3157] dark:bg-[#c9d3e2] dark:text-[#0b1f3a]")}>Create a post</Link><div className="mt-2 h-8" aria-hidden /></>}
         />
         <ActionCard
           art={
@@ -177,9 +167,7 @@ export default function HomePage() {
           icon={CalendarDays}
           eyebrow="Calendar"
           title="View content calendar"
-          body="See what is scheduled, what is waiting on review, and which days are still open this week."
-          chips={<><Chip>{scheduledCount} scheduled</Chip><Chip>{reviewCount} in review</Chip></>}
-          action={<Link href="/plan" className={cn(BTN, "border border-border bg-card text-foreground hover:bg-muted")}>Open calendar</Link>}
+          action={<><Link href="/plan" className={cn(BTN, "border border-border bg-card text-foreground hover:bg-muted")}>Open calendar</Link><div className="mt-2 h-8" aria-hidden /></>}
         />
       </div>
 
