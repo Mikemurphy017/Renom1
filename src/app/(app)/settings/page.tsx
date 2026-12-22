@@ -142,7 +142,7 @@ export default function SettingsPage() {
                 </div>
               ))}
             </div>
-            <Field label="Strong opinions" hint={`${BRAND.name} leans on these`}>
+            <Field label="Topics I Like To Write About" hint={`${BRAND.name} builds your content around these`}>
               <ul className="space-y-2">
                 {p.opinions.map((o, i) => (
                   <li key={i} className="group flex items-start gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-[14px]">
@@ -153,7 +153,7 @@ export default function SettingsPage() {
                 ))}
               </ul>
               <div className="mt-2 flex gap-2">
-                <Input value={newOpinion} onChange={(e) => setNewOpinion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addOpinion())} placeholder="e.g. Annuities are a tool, not a strategy." />
+                <Input value={newOpinion} onChange={(e) => setNewOpinion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addOpinion())} placeholder="e.g. Exit planning for business owners" />
                 <Button type="button" variant="outline" onClick={addOpinion}><Plus /> Add</Button>
               </div>
             </Field>

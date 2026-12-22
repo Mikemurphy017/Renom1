@@ -214,8 +214,8 @@ export default function WelcomePage() {
 
             {step === "beliefs" && (
               <>
-                <h1 className="font-serif text-[40px] leading-tight tracking-tight">What do you believe that others don&rsquo;t?</h1>
-                <p className="-mt-4 text-[15px] text-muted-foreground">Strong opinions make videos people remember. Add two or three.</p>
+                <h1 className="font-serif text-[40px] leading-tight tracking-tight">Topics I Like To Write About</h1>
+                <p className="-mt-4 text-[15px] text-muted-foreground">What do you most enjoy talking about with clients? Add two or three, and your content is built around them.</p>
                 <ul className="space-y-2">
                   {p.opinions.map((o, j) => (
                     <li key={j} className="group flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 text-[15px]">
@@ -226,7 +226,7 @@ export default function WelcomePage() {
                   ))}
                 </ul>
                 <div className="flex gap-2">
-                  <Input autoFocus className={big} value={opinion} onChange={(e) => setOpinion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addOpinion())} placeholder="e.g. Tax planning is a year-round discipline, not an April event." />
+                  <Input autoFocus className={big} value={opinion} onChange={(e) => setOpinion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addOpinion())} placeholder="e.g. Year-round tax planning" />
                   <Button type="button" variant="outline" className="h-12 rounded-xl" onClick={addOpinion}><Plus /> Add</Button>
                 </div>
               </>

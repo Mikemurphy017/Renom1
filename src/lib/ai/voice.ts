@@ -55,9 +55,9 @@ Niche: ${p.niche}
 Ideal client: ${p.idealClient}
 Bio: ${p.bio}
 Tone: ${toneWords(p.tone)}.
-Views they hold (use them; don't contradict them):
+${p.opinions.length ? `Topics they like to write about. When choosing what to write about, draw on these first; when one is relevant, use it, and keep to any view it states (never contradict it):
 ${p.opinions.map((o) => `- ${o}`).join("\n")}
-
+` : ""}
 A sample of how they write — match this rhythm and vocabulary:
 """
 ${p.sampleWriting}

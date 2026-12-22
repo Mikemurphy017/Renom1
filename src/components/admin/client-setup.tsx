@@ -274,9 +274,9 @@ export function ClientSetup({ id }: { id?: string }) {
             <Slider value={[p.tone.cautiousBold]} min={0} max={100} onValueChange={([v]) => set({ tone: { ...p.tone, cautiousBold: v } })} aria-label="Cautious to bold" />
           </div>
         </div>
-        <Field label="Beliefs and opinions" hint="Things they say to clients">
+        <Field label="Topics I Like To Write About" hint="What their content is built around">
           <div className="flex gap-2">
-            <Input value={opinion} onChange={(e) => setOpinion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOpinion(); } }} placeholder="Most people overpay tax on their RSUs by selling at the wrong time" />
+            <Input value={opinion} onChange={(e) => setOpinion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOpinion(); } }} placeholder="RSUs and equity compensation" />
             <Button type="button" variant="outline" onClick={addOpinion}><Plus /> Add</Button>
           </div>
         </Field>

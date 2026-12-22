@@ -49,7 +49,7 @@ Suggest ${ideaCount(req)} ${req.format === "short" ? "short-form (under 60 secon
 ${req.mode === "timely"
   ? "Make them timely: tie each to something happening in the next few weeks — the season, tax and enrollment deadlines, year-end planning, or market themes advisors are being asked about now. Don't invent specific news events, quotes or numbers."
   : "Make them evergreen: questions the ideal client will still be asking a year from now."}
-${req.topic ? `The advisor wants to talk about: "${req.topic}". Every idea should serve that topic.` : "Pick the topics most likely to bring the ideal client in the door."}
+${req.topic ? `The advisor wants to talk about: "${req.topic}". Every idea should serve that topic.` : req.profile.opinions.length ? "Build most of the ideas from the topics the advisor likes to write about (listed with the advisor's details), spread across them; the rest can be the topics most likely to bring the ideal client in the door." : "Pick the topics most likely to bring the ideal client in the door."}
 Each idea is one subject seen through one angle. The angles:
 ${ANGLES.map((a) => `- ${a.label}: ${a.brief}`).join("\n")}
 Give each of the ${ideaCount(req)} ideas a different angle${req.topic ? "" : " and, unless asked otherwise, a different subject"}${ideaCount(req) > 3 ? ". Spread them across the advisor's subjects so the set reads as a varied month of content, not one theme" : ""}.
