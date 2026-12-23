@@ -83,3 +83,74 @@ test("existing caption composition retains booking and disclosure", () => {
   assert.match(text, /Book a time with me: https:\/\/example.org/);
   assert.match(text, /#planning\n\nExample Firm/);
 });
+
+import { postRouter, openAIWriter, Refusal, type Writer } from "@/lib/ai/post-router";
+const fixture = (text: string) => ({
+  model: "fixture",
+  inputTokens: 2,
+  outputTokens: 3,
+  batch: { posts: [candidate(text)] },
+});
+const signal = new AbortController().signal;
+
+for (const format of Object.keys(formats) as Format[])
+  test(format + " gets an independent editor", async () => {
+    const calls: string[] = [];
+    const provider =
+      (name: string): Writer =>
+      async (input) => {
+        calls.push(name);
+        if (calls.length === 2) assert.ok(input.includes("draft from " + calls[0]));
+        return fixture("draft from " + name);
+      };
+    const run = postRouter(format, "profile", { claude: provider("claude"), openai: provider("openai") }, signal);
+    const result = await run("Write one");
+    assert.deepEqual(calls, format === "authority" ? ["claude", "openai"] : ["openai", "claude"]);
+    assert.equal(result.posts[0].text, "draft from " + calls[1]);
+  });
+
+test("single provider and failover preserve draft checks", async () => {
+  let outages = 0;
+  const claude: Writer = async () => fixture(sample);
+  const openai: Writer = async () => {
+    outages++;
+    throw Error("offline");
+  };
+  for (const format of ["authority", "tweet"] as const) {
+    const run = postRouter(format, "", { claude, openai }, signal);
+    for (let i = 0; i < 2; i++) assert.equal((await run("write")).posts[0].text, sample);
+  }
+  assert.equal(outages, 2);
+  await assert.rejects(postRouter("tweet", "", { openai }, signal)("write"), /unavailable/);
+});
+
+test("OpenAI Responses API enforces shape and disables storage", async () => {
+  const api = openAIWriter("fixture", "rules", async (url, init) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    const body = JSON.parse(init!.body as string);
+    assert.equal(body.store, false);
+    assert.equal(body.text.format.strict, true);
+    assert.equal(body.text.format.schema.additionalProperties, false);
+    return Response.json({
+      model: "fixture",
+      status: "completed",
+      usage: { input_tokens: 2, output_tokens: 3 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(fixture(sample).batch) }] }],
+    });
+  });
+  assert.equal((await api("write", signal)).batch.posts[0].text, sample);
+});
+
+test("refusals and cancellations never route to a second writer", async () => {
+  let calls = 0;
+  const claude: Writer = async () => {
+    calls++;
+    return fixture(sample);
+  };
+  const openai: Writer = async () => {
+    throw new Refusal();
+  };
+  await assert.rejects(postRouter("tweet", "", { claude, openai }, signal)("write"), Refusal);
+  await assert.rejects(postRouter("tweet", "", { claude }, AbortSignal.abort())("write"));
+  assert.equal(calls, 0);
+});
