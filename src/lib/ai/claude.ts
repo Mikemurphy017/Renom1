@@ -11,7 +11,7 @@ import { COVER_MAX_WORDS, TITLE_MAX_WORDS, accentIn, shortHeadline, tidyTitle, t
 import { PLATFORMS } from "../mock/platforms";
 
 /** Server-only. Uses ANTHROPIC_API_KEY (or any credential the SDK resolves). */
-const MODEL = "claude-opus-5-5";
+export const MODEL = "claude-opus-5-5";
 
 export const claudeConfigured = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 

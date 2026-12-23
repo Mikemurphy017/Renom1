@@ -36,7 +36,7 @@ const aspectClass = (a?: PostAspect) => (a === "4:5" ? "aspect-[4/5]" : a === "1
 
 /** The finished text for one platform: the post, hashtags, booking link and disclosure. */
 function finalText(c: PostCopy, profile: ReturnType<typeof useStore>["profile"]) {
-  return composeCaption({ description: c.text, hashtags: c.hashtags }, c.platform, profile, profile.calendarUrl);
+  return composeCaption({ description: c.text, hashtags: c.hashtags }, c.platform, profile, c.strategy && c.strategy !== "conversion" ? undefined : profile.calendarUrl);
 }
 
 function Step({ n, title, desc, children, right }: { n: number; title: string; desc?: string; children: React.ReactNode; right?: React.ReactNode }) {
@@ -120,6 +120,7 @@ function Composer({ post, update, profile }: { post: PostDraft; update: (patch: 
         <p className="mt-1 text-[14px] text-muted-foreground">{fromVideo ? <>Made from your video <Link href={`/studio/${fromVideo.id}/${fromVideo.stage}`} className="text-foreground underline underline-offset-2">{fromVideo.title}</Link>, in your voice, with your disclosure added when it goes out.</> : "Written in your voice, with your disclosure added when it goes out."}</p>
       </div>
 
+      {current?.strategy && <p className="rounded-xl border border-border p-3 text-sm" role="note">Check this draft against firm requirements before publishing. {current.review}</p>}
       <Step n={1} title="What’s it about?">
         <Textarea
           rows={2}

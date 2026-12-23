@@ -183,6 +183,8 @@ export const POST_PLATFORMS = ["linkedin", "facebook", "instagram", "x"] as cons
 export type PostPlatform = (typeof POST_PLATFORMS)[number];
 
 export interface PostCopy {
+  strategy?: import("./posts/strategy").Format;
+  review?: string;
   platform: PostPlatform;
   /** The post itself, without hashtags or disclosure (added when it goes out). */
   text: string;
@@ -234,6 +236,7 @@ export interface PostDraft {
 }
 
 export interface AdvisorProfile {
+  weeklyPostMix?: Record<import("./posts/strategy").Format, number>;
   name: string;
   credentials: string;
   firm: string;

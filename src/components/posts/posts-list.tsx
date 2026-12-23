@@ -1,6 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- the advisor's own pictures */
+import { StrategicPosts } from "./strategic-posts";
 import { ProUpsell } from "@/components/shared/pro";
 import * as React from "react";
 import Link from "next/link";
@@ -117,6 +118,7 @@ export function PostsList() {
         </div>
       </div>
 
+      <StrategicPosts />
       <div className="mt-6"><NewPostBox /></div>
 
       {posts.length > 0 && <h2 className="mt-10 font-serif text-2xl">Your posts</h2>}
