@@ -19,11 +19,15 @@ test("Review gets only the rendered count and distinguishes a fallback from no m
   const job: ReelJob = {
     id: "test", userId: "advisor", sourceId: "source", uploadId: "out", status: "ready",
     attempts: 0, createdAt: "", updatedAt: "", options: newReelOptions({ motion19: true }),
+    width: 1280, height: 720,
   };
   assert.equal(viewReel(job).motion19Count, undefined);
   assert.equal(viewReel({ ...job, metrics: { look: "standard", plan: [{}] } }).motion19Count, undefined);
   assert.equal(viewReel({ ...job, metrics: { look: "motion19", plan: [] } }).motion19Count, 0);
   const view = viewReel({ ...job, metrics: { look: "motion19", plan: [{ fx: "motion19-step", text: "private" }] } });
   assert.equal(JSON.stringify(view).includes("private"), false);
-  applyReel("video", view, (_, patch) => assert.equal(patch.reel?.motion19Count, 1));
+  applyReel("video", view, (_, patch) => {
+    assert.equal(patch.reel?.motion19Count, 1);
+    assert.deepEqual([patch.output?.width, patch.output?.height], [1280, 720]);
+  });
 });

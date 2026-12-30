@@ -58,7 +58,10 @@ export function applyReel(videoId: string, job: ReelView, update: Update, take?:
   if (job.status !== "ready" || !job.output) return update(videoId, { reel });
   const o = job.output;
   const tall = (o.height ?? take?.height ?? 1920) >= (o.width ?? take?.width ?? 1080);
-  const output: RenderedVideo = { id: o.id, url: o.url, durationSec: o.durationSec, sizeBytes: o.sizeBytes, aspect: tall ? "9:16" : "16:9", renderedAt: new Date().toISOString() };
+  const output: RenderedVideo = {
+    id: o.id, url: o.url, durationSec: o.durationSec, sizeBytes: o.sizeBytes,
+    width: o.width, height: o.height, aspect: tall ? "9:16" : "16:9", renderedAt: new Date().toISOString(),
+  };
   update(videoId, { reel, output, runtimeSec: Math.round(o.durationSec) || undefined });
 }
 

@@ -68,7 +68,8 @@ export function ReviewStep({ video, complete }: StepProps) {
     );
   }
   const vertical = out.aspect === "9:16";
-  const [w, h] = vertical ? [1080, 1920] : [1920, 1080];
+  const [w, h] = out.width && out.height ? [out.width, out.height] : vertical ? [1080, 1920] : [1920, 1080];
+  const ratio = w * 16 === h * 9 ? "9:16" : w * 9 === h * 16 ? "16:9" : "";
 
   return (
     <div className="mx-auto max-w-[1100px] space-y-8 pb-16">
@@ -114,7 +115,7 @@ export function ReviewStep({ video, complete }: StepProps) {
             <dl className="mt-3 space-y-2 text-[13px]">
               {[
                 ["Length", fmtDuration(out.durationSec)],
-                ["Size", `${w}×${h} · ${vertical ? "9:16" : "16:9"}`],
+                ["Size", out.width && out.height ? [`${w}×${h}`, ratio].filter(Boolean).join(" · ") : out.aspect],
                 ["File", `MP4 (H.264)${out.sizeBytes ? ` · ${fmtSize(out.sizeBytes)}` : ""}`],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">

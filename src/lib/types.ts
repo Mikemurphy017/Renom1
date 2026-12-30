@@ -119,6 +119,8 @@ export interface RenderedVideo {
   url: string;
   durationSec: number;
   sizeBytes?: number;
+  width?: number;
+  height?: number;
   aspect: "9:16" | "16:9";
   renderedAt: string;
   /** This file is the render with the cover added at the start; `plain` is the render from Edit. */
