@@ -1,6 +1,6 @@
 "use client";
 
-import { finishTake } from "@/lib/reel/client";
+import { finishTake, newReelOptions } from "@/lib/reel/client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpToLine, Minimize2, Settings2, Camera, CameraOff, Check, Clapperboard, Download, Keyboard, ListVideo, LoaderCircle, Minus, Pause, Play, Plus, RotateCcw, Sparkles, Upload, UserRound, Video as VideoIcon } from "lucide-react";
@@ -56,7 +56,7 @@ function MicMeter({ level, live, clippedAt }: { level: number; live: boolean; cl
 
 export function RecordStep({ video, complete }: StepProps) {
   const router = useRouter();
-  const { videos, updateVideo } = useStore();
+  const { videos, updateVideo, profile } = useStore();
   const queueCandidates = React.useMemo(() => {
     const others = videos.filter((v) => v.id !== video.id && v.status !== "published" && (["record", "descriptions"].includes(v.stage) || v.compliance === "changes_requested"));
     return [video, ...others];
@@ -205,7 +205,7 @@ export function RecordStep({ video, complete }: StepProps) {
   const sendToAiEdit = () => {
     const take = getTake(active.id) ?? active.take;
     setDoneOpen(false);
-    if (take) void finishTake(active, take, updateVideo, active.reel?.options);
+    if (take) void finishTake(active, take, updateVideo, active.reel?.options ?? newReelOptions(profile));
     // In a recording session, the next script goes on the teleprompter.
     const next = queueCandidates.find((v) => v.id !== active.id && queued.includes(v.id) && v.stage === "record" && !getTake(v.id) && !v.take);
     if (next) {
@@ -239,7 +239,7 @@ export function RecordStep({ video, complete }: StepProps) {
     resetPipeline(target.id);
     updateVideo(target.id, { take, analysisJobId: undefined, runtimeSec: Math.round(take.durationSec) || target.runtimeSec });
     // Captions and the rest are added automatically, then it's ready in Review.
-    void finishTake(target, take, updateVideo, target.reel?.options);
+    void finishTake(target, take, updateVideo, target.reel?.options ?? newReelOptions(profile));
     toast.success("Finishing your AI video", { description: "Captions are added, then it’s ready to review." });
     if (target.id === video.id) complete();
     else {

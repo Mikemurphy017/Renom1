@@ -47,6 +47,7 @@ export function cleanOptions(raw: unknown): ReelOptions {
   const clip = c && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end - start >= 5 && end - start <= 180 ? { start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100 } : undefined;
   return {
     edit,
+    ...(r.motion19 === true && edit !== "captions" && effects.every((e) => e.startsWith("grade:")) ? { motion19: true } : {}),
     captionsStyle: style,
     trimPauses: r.trimPauses !== false,
     effects: [...new Set([...effects.filter((e) => !e.startsWith("grade:")), ...grades.slice(-1)])],
@@ -165,7 +166,18 @@ export async function startReel(user: User, b: { videoId?: unknown; sourceId?: u
     await saveJob(job); // the signed link needs the job to exist
     const w = await worker<{ id: string }>("/jobs", {
       method: "POST",
-      body: JSON.stringify({ video_url: sourceUrl(job), options: { edit: job.options.edit ?? "ai", captions_style: job.options.captionsStyle, trim_pauses: job.options.trimPauses, effects: job.options.effects, name: user.name, history: await editHistory(user.id), ...(job.options.clip ? { clip: [job.options.clip.start, job.options.clip.end] } : {}), ...(job.options.vertical ? { aspect: "9:16" } : {}) } }),
+      body: JSON.stringify({
+        video_url: sourceUrl(job),
+        options: {
+          edit: job.options.edit ?? "ai",
+          captions_style: job.options.captionsStyle,
+          trim_pauses: job.options.trimPauses,
+          effects: job.options.effects,
+          ...(job.options.motion19 ? { motion19: true } : { name: user.name, history: await editHistory(user.id) }),
+          ...(job.options.clip ? { clip: [job.options.clip.start, job.options.clip.end] } : {}),
+          ...(job.options.vertical ? { aspect: "9:16" } : {}),
+        },
+      }),
     });
     job.workerId = w.id;
   }
@@ -256,6 +268,8 @@ export interface ReelView {
   error?: string;
   skipped?: boolean;
   options: ReelOptions;
+  /** Absent when the worker skipped or fell back. Zero means no safe cards fit. */
+  motion19Count?: number;
   output?: { id: string; url: string; durationSec: number; sizeBytes?: number; width?: number; height?: number };
 }
 
@@ -268,6 +282,7 @@ export function viewReel(j: ReelJob): ReelView {
     error: j.error,
     skipped: j.skipped,
     options: j.options,
+    motion19Count: j.options.motion19 && j.metrics?.look === "motion19" && Array.isArray(j.metrics.plan) ? j.metrics.plan.length : undefined,
     output: j.status === "ready" && j.uploadId ? { id: j.uploadId, url: `/api/video/files/${j.uploadId}`, durationSec: j.durationSec ?? 0, sizeBytes: j.sizeBytes, width: j.width, height: j.height } : undefined,
   };
 }

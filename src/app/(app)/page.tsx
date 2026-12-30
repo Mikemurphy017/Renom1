@@ -1,6 +1,7 @@
 "use client";
 
 import { UploadFinishedButton } from "@/components/layout/upload-finished";
+import { Motion19Preview } from "@/components/studio/motion19-preview";
 import { GettingStarted } from "@/components/guide/guide";
 import * as React from "react";
 import Link from "next/link";
@@ -170,7 +171,7 @@ export default function HomePage() {
           action={<><Link href="/plan" className={cn(BTN, "border border-border bg-card text-foreground hover:bg-muted")}>Open calendar</Link><div className="mt-2 h-8" aria-hidden /></>}
         />
       </div>
-
+      <Motion19Preview />
 
       <div className="mt-12 grid gap-10 lg:grid-cols-2 lg:gap-8">
         <section>

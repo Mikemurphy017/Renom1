@@ -82,7 +82,7 @@ export interface Video {
   /** The recorded take, saved to platform storage. */
   take?: StoredTake;
   /** The automatic finish (pauses cut, captions, effects): its job and how far it is. Its result becomes `output`. */
-  reel?: { jobId: string; status: "working" | "ready" | "failed"; stage?: string; error?: string; options: ReelOptions; startedAt: string };
+  reel?: { jobId: string; status: "working" | "ready" | "failed"; stage?: string; error?: string; options: ReelOptions; motion19Count?: number; startedAt: string };
   /** Last finished AI Edit analysis, so the transcript survives a reload. */
   analysisJobId?: string;
   /** The edit's storyboard (scene by scene, planned before rendering) and its approval. The render needs it approved. */
@@ -99,6 +99,8 @@ export interface Video {
 
 /** How a take is finished automatically (see lib/reel). */
 export interface ReelOptions {
+  /** Use transcript-timed Motion 19 graphics on full or light edits. */
+  motion19?: boolean;
   /** "ai": the AI edits everything (effects, caption style, colour, sound). "light": a few effects. "captions": captions only. */
   edit?: "ai" | "light" | "captions";
   /** "auto": the AI picks. */
@@ -117,6 +119,8 @@ export interface RenderedVideo {
   url: string;
   durationSec: number;
   sizeBytes?: number;
+  width?: number;
+  height?: number;
   aspect: "9:16" | "16:9";
   renderedAt: string;
   /** This file is the render with the cover added at the start; `plain` is the render from Edit. */
@@ -236,6 +240,8 @@ export interface PostDraft {
 }
 
 export interface AdvisorProfile {
+  /** Default for new takes and clips. Existing videos keep their own settings. */
+  motion19?: boolean;
   weeklyPostMix?: Record<import("./posts/strategy").Format, number>;
   name: string;
   credentials: string;

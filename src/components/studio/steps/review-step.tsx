@@ -68,13 +68,14 @@ export function ReviewStep({ video, complete }: StepProps) {
     );
   }
   const vertical = out.aspect === "9:16";
-  const [w, h] = vertical ? [1080, 1920] : [1920, 1080];
+  const [w, h] = out.width && out.height ? [out.width, out.height] : vertical ? [1080, 1920] : [1920, 1080];
+  const ratio = w * 16 === h * 9 ? "9:16" : w * 9 === h * 16 ? "16:9" : "";
 
   return (
     <div className="mx-auto max-w-[1100px] space-y-8 pb-16">
       <div className="text-center">
         <h1 className="font-serif text-[34px] leading-tight tracking-tight sm:text-[40px]">Watch it once.</h1>
-        <p className="mt-2 text-[15px] text-muted-foreground">This is the exact file that goes out, edited for you by AI: cuts, captions, motion graphics, colour and sound.</p>
+        <p className="mt-2 text-[15px] text-muted-foreground">This is the file that goes out. Check the timing, captions and figures before you approve it.</p>
       </div>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -114,7 +115,7 @@ export function ReviewStep({ video, complete }: StepProps) {
             <dl className="mt-3 space-y-2 text-[13px]">
               {[
                 ["Length", fmtDuration(out.durationSec)],
-                ["Size", `${w}×${h} · ${vertical ? "9:16" : "16:9"}`],
+                ["Size", out.width && out.height ? [`${w}×${h}`, ratio].filter(Boolean).join(" · ") : out.aspect],
                 ["File", `MP4 (H.264)${out.sizeBytes ? ` · ${fmtSize(out.sizeBytes)}` : ""}`],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-3">

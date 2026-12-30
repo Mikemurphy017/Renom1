@@ -316,4 +316,12 @@ The post editor's fourth picture option, **Infographic**, turns the post into a 
 
 ## The automatic finish (no Edit step)
 
+### Motion 19
+
+On Home, play the 40-second example and choose **Use for new videos** to make Motion 19 the default for recordings, uploads, AI videos and new clips. This preference starts off. **Review → Motion 19 graphics → Apply changes** remakes a single video from its saved take. Existing videos keep their own settings. **Captions only** disables graphics.
+
+The signed-in dashboard plays a web copy of the supplied LinkedIn example with optional English captions. The worker independently selects timed graphics from the new take. The example never becomes part of an export. See the [reel worker notes](services/reel-worker/README.md#motion-19) for coverage, tests and rollout.
+
+### Automatic editing
+
 A recorded take (or an uploaded or AI video) is finished automatically by the reel worker (`services/reel-worker`, built on `vendor/reel-effects`, MIT): pauses cut and `clean` captions by default. The video goes straight from Record to Review, which shows "Finishing your video" while the job runs (`/api/reel`, `src/lib/reel`), then the finished MP4 copied into Renom's storage. On Review the advisor can pick another caption style (Bold, Pill, Subtle, None), turn pause cutting off, add effects placed from their words (big word, punch-in, slow push-in, spotlight ending) or a colour grade, and make it again. The logo-link effect is disabled. Set `REEL_WORKER_URL` and `REEL_WORKER_KEY` on the app (see `services/reel-worker/README.md` for the worker's Railway setup); without them, takes are used as recorded. Clipping a long video still uses its own page.

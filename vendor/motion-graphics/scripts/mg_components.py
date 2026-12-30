@@ -131,6 +131,9 @@ class SceneElement(Element):
             if band and band[1] < ay + ah and band[3] > ay:  # keep the graphic above the captions
                 cut = (ay + ah) - band[1] + 10 * c.u; ah_g = ah - cut
             else: ah_g = ah
+            if c.vertical and getattr(self.comp, "keep_split_safe", False):
+                # The bottom platform controls can obscure a centered graphic.
+                ah_g = min(ah_g, c.safe_box()[3] - ay)
             self.cw, self.ch = self.comp.measure((aw - pad * 2) * SS, (ah_g - pad * 2) * SS)
             if "scale" not in scene: self._grow(lambda: (aw - pad * 2) * SS, (ah_g - pad * 2) * SS, 0.6)
             self.x, self.y, self.w, self.h = ax, ay, aw, ah
@@ -176,7 +179,9 @@ class SceneElement(Element):
             self.comp.draw(img, self.ax, self.ay, t, out)
         else:
             p = self.pin(t, 0, self.intro, ease_out_cubic)
-            if self.comp.wants_panel:
+            if hasattr(self.comp, "draw_panel"):
+                self.comp.draw_panel(img, p * out)
+            elif self.comp.wants_panel:
                 dy = (1 - p) * 16 * u
                 shadow(img, (0, dy, W, H + dy), self.T["radius"] * u, 16 * u, self.T["shadow"] * p * out)
                 rect(img, (0, dy, W, H + dy), self.col_panel(), self.T["radius"] * u, p * out)

@@ -119,7 +119,8 @@ def system_prompt() -> str:
 
 
 def write_words(words: list[dict], path: str) -> None:
-    json.dump({"words": [{"word": w["w"], "start": round(float(w["s"]), 3), "end": round(float(w["e"]), 3)} for w in words if str(w.get("w", "")).strip()]}, open(path, "w"))
+    with open(path, "w") as f:
+        json.dump({"words": [{"word": w["w"], "start": round(float(w["s"]), 3), "end": round(float(w["e"]), 3)} for w in words if str(w.get("w", "")).strip()]}, f)
 
 
 def _strings(v):
@@ -353,53 +354,96 @@ def revise_prompt(issues: list[dict]) -> str:
     return f"The engine's check found these problems:\n{lines}\n\nFix every error and every graphic that covers the face, keep what works, and answer with the whole corrected spec JSON only."
 
 
-def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source", stage=None, edit_limit: float | None = None, keywords: list | None = None) -> dict:
+def motion19_spec(words, dur, level, keywords, *, vertical=False):
+    """Translate post-trim caption marks to the renderer's source clock."""
+    from motion19 import plan
+
+    cues = plan(words, dur, light=level == "light", keywords=keywords)
+    scenes = []
+    for i, cue in enumerate(cues):
+        basic = cue["kind"] in ("metric", "topic", "step")
+        scene = {"scene_id": f"m19_{i}", "start": cue["start"], "end": cue["end"],
+                 "position": "auto", "layout": "overlay",
+                 "component": "motion19" if basic else "motion19_story",
+                 "params": {"kind": cue["kind"], "label": cue["label"], "text": cue["text"],
+                            "cues": cue.get("marks", [])}}
+        if vertical:
+            # Keep a close-up above a dedicated graphic area. Avoid flashing
+            # back to the full frame for only a few frames between beats.
+            scene.update(layout="split_screen", transition="cut")
+            if scenes and 0 <= scene["start"] - scenes[-1]["end"] < .5:
+                scenes[-1]["end"] = scene["start"]
+        scenes.append(scene)
+    return {"scenes": scenes}
+
+
+def edit(cur: str, words: list[dict], dur: float, work: str, name: str, history: dict | None, captions_style: str, out: str, log, run_tracked, level: str = "full", aspect: str = "source", stage=None, edit_limit: float | None = None, keywords: list | None = None, *, motion19: bool = False) -> dict:
     """Writes, checks and renders a motion-graphics edit of cur into out. Returns metrics."""
-    style = choose_style(history)
+    style = "executive_minimalist" if motion19 else choose_style(history)
+    if motion19:
+        from motion19 import caption_words
+        words = caption_words(words)
     words_path = os.path.join(work, "mg.words.json")
     write_words(words, words_path)
     py = sys.executable
     analysis_path = os.path.join(work, "mg.analysis.json")
     run_tracked([py, os.path.join(MG_SCRIPTS, "analyze.py"), cur, "--words", words_path, "--out", analysis_path], log, cwd=MG_SCRIPTS)
-    analysis = json.load(open(analysis_path))
-    log(f"Motion graphics: {style} style.")
-
-    writer = Writer(style)
+    look = "motion19" if motion19 else style
+    log(f"Motion graphics: {look} style.")
     paths = {"input": cur, "output": out, "words": words_path, "face_track": os.path.splitext(cur)[0] + ".faces.json"}
     spec_path = os.path.join(work, "mg.edit.json")
 
     def save(raw):
-        spec = sanitize(raw, style, captions_style, paths, aspect, keywords, dur)
-        json.dump(spec, open(spec_path, "w"), indent=1)
+        spec = sanitize(raw, style, captions_style, paths, aspect, keywords, None if motion19 else dur)
+        if motion19:
+            spec["brand"] = {"bg": "#0B302B", "panel": "#0B302B", "panel_alpha": 224, "radius": 34, "accent": "#F6D38C",
+                             "text": "#FCF9EE", "intro": 0.36, "outro": 0.25}
+        with open(spec_path, "w") as f:
+            json.dump(spec, f, indent=1)
         return spec
 
-    spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level, aspect), log))
+    with open(analysis_path) as f:
+        analysis = json.load(f)
+    if motion19:
+        media = analysis.get("media", {})
+        vertical = aspect == "9:16" or media.get("height", 0) > media.get("width", 0) * 1.2
+        spec = save(motion19_spec(words, dur, level, keywords, vertical=vertical))
+    else:
+        writer = Writer(style)
+        spec = save(writer.ask(first_prompt(words, dur, name, style, analysis, history, level, aspect), log))
     issues = check(spec_path)
-    rounds = 1
-    if needs_revision(issues):
+    rounds = 0 if motion19 else 1
+    if not motion19 and needs_revision(issues):
         log(f"Motion graphics: revising ({sum(i['severity'] == 'error' for i in issues)} errors).")
         spec = save(writer.ask(revise_prompt(issues), log))
         issues = check(spec_path)
         rounds = 2
     bad = {i["scene"] for i in issues if i["severity"] == "error"}
+    if motion19:
+        # No human or model revision here. Leave the footage clear if a card
+        # cannot fit beside the speaker or the timed captions.
+        bad.update(i["scene"] for i in issues if i["severity"] == "warn" and
+                   any(s in i["message"] for s in ("face", "safe zone", "captions sit", "overlap")))
     if bad:
         spec["scenes"] = [s for s in spec["scenes"] if s["scene_id"] not in bad]
-        json.dump(spec, open(spec_path, "w"), indent=1)
+        with open(spec_path, "w") as f:
+            json.dump(spec, f, indent=1)
         issues = check(spec_path)
         if any(i["severity"] == "error" for i in issues):
             raise EngineError("; ".join(f"{i['scene']}: {i['message']}" for i in issues if i["severity"] == "error")[:300])
-    if not spec["scenes"]:
+    if not spec["scenes"] and not motion19:
         raise EngineError("no scenes survived the check")
     if stage:
         stage("rendering")
     peak = run_tracked([py, os.path.join(MG_SCRIPTS, "mograph.py"), "render", spec_path, "--out", out], log, cwd=MG_SCRIPTS, limit=edit_limit)
     return {
         "engine": "motion-graphics",
-        "look": style,
+        "look": look,
         "rounds": rounds,
         "warnings": sum(i["severity"] == "warn" for i in issues),
         "caption_checks": caption_notes(issues),
-        "plan": [{"fx": s.get("component") or s.get("layout"), "start": s["start"], "end": s["end"]} for s in spec["scenes"]],
+        "plan": [{"fx": ("motion19-" + s["params"]["kind"]) if motion19 else s.get("component") or s.get("layout"),
+                  "start": s["start"], "end": s["end"]} for s in spec["scenes"]],
         "peak_mb": peak,
     }
 
