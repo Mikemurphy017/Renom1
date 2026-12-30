@@ -11,7 +11,7 @@ import { useWriter } from "@/lib/ai/writer";
 import { peekDraft, seedDraft, useDraft } from "@/lib/drafts";
 import { addDays, goalsOf, openSlots, parseYmd, startOfMonth } from "@/lib/plan";
 import { CLIP_RULE, clipCount, clipSegments, keptSeconds, rangesFrom, sentencesOf, type Sentence } from "@/lib/video/clips";
-import { DEFAULT_REEL, finishTake, useReelFollow } from "@/lib/reel/client";
+import { finishTake, newReelOptions, useReelFollow } from "@/lib/reel/client";
 import { cutsFromSegments, defaultOverlays, type Segment } from "@/lib/video/edit-model";
 import { renderFinal } from "@/lib/video/client";
 import { lookKey, planKey, storyboardState } from "@/lib/video/storyboard";
@@ -172,7 +172,7 @@ export function ClipMaker({ video, result, take }: { video: Video; result: JobRe
       for (const [i, v] of todo.entries()) {
         setRendering({ done: i, total: todo.length, current: v.title });
         updateVideo(v.id, { stage: "review" });
-        await finishTake(v, take, updateVideo, v.reel?.options ?? DEFAULT_REEL);
+        await finishTake(v, take, updateVideo, v.reel?.options ?? newReelOptions(profile));
       }
       setRendering(null);
       toast.success(`Editing ${todo.length} ${todo.length === 1 ? "clip" : "clips"}`, { description: "Each one is cut, made vertical and edited with captions and motion graphics. They finish one after another; you can leave this page." });

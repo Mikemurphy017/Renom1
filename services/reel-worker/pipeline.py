@@ -59,6 +59,8 @@ class Options:
     clip_end: float | None = None
     # "9:16": deliver a vertical short, reframed around the speaker. Default: the source's shape.
     aspect: str = "source"
+    # Opt in to transcript-led Motion 19 cards instead of a generative edit.
+    motion19: bool = False
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
@@ -101,7 +103,8 @@ class Options:
         aspect = str(raw.get("aspect") or "source")
         if aspect not in ("source", "9:16"):
             raise JobError("aspect must be source or 9:16")
-        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history, clip_start, clip_end, aspect)
+        motion19 = raw.get("motion19") is True and edit != "captions" and all(str(e).startswith("grade:") for e in effects)
+        return Options(style, bool(raw.get("trim_pauses", True)), effects, kw, None if sfx is None else bool(sfx), edit, str(raw.get("name") or "")[:80], history, clip_start, clip_end, aspect, motion19)
 
 
 # ── Time limits ──
@@ -357,7 +360,7 @@ def use_motion_graphics(opts: Options, words: list[dict]) -> bool:
         return False
     if any(not str(e).startswith("grade") for e in opts.effects):
         return False
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not opts.motion19 and not os.environ.get("ANTHROPIC_API_KEY"):
         return False
     import mograph_engine
 
@@ -448,7 +451,9 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
 
             grade = next((str(e).split(":", 1)[1] if ":" in str(e) else "warm" for e in opts.effects if str(e).startswith("grade")), None)
             src_mg = mograph_engine.grade_footage(cur, grade, work, SCRIPTS) if grade in GRADES else cur
-            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked, "full" if opts.edit == "ai" else "light", opts.aspect, stage, EDIT_LIMIT_SEC, opts.keywords)
+            got = mograph_engine.edit(src_mg, words, dur, work, opts.name, opts.history, opts.captions_style, out, log, run_tracked,
+                                      "full" if opts.edit == "ai" else "light", opts.aspect, stage, EDIT_LIMIT_SEC, opts.keywords,
+                                      motion19=opts.motion19)
             peak = max(peak, got.pop("peak_mb", 0))
             metrics.update(got)
             metrics["steps"]["render"] = round(time.time() - t, 2)
@@ -469,7 +474,9 @@ def process(src: str, work: str, opts: Options, log, stage) -> dict:
         metrics["aspect"] = "9:16"
 
     plan = None
-    if opts.edit in ("ai", "light") and words:
+    # On a Motion 19 failure, keep the requested grade and captions without
+    # substituting unrelated effects or sending the transcript to a model.
+    if opts.edit in ("ai", "light") and words and not opts.motion19:
         # The AI edit: Claude plans effects, caption style and grade from the words.
         stage("planning")
         t = time.time()

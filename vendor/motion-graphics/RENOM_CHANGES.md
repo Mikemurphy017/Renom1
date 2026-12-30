@@ -5,6 +5,13 @@ run by `services/reel-worker/mograph_engine.py` as the back end of the AI edit.
 
 Changes made here:
 
+- **Motion 19** (`scripts/mg_motion19.py`) registers the readout, step and
+  topic component `motion19` and the multi-part `motion19_story`. The latter
+  draws the editorial headline, message pair, envelope, checklist and closing
+  icons. The worker supplies text and absolute reveal times in `params.cues`.
+  The layout engine accounts for the face track, caption band and bottom
+  controls on vertical video. All type and shapes render locally.
+
 - **Zoom mode `out`** (`scripts/mograph.py`: `seg_crop`, `base_filters`,
   `base_frame_pil`; documented in `references/spec.md`): a pull-back that starts at
   `scale` and eases to 1.0 over `ramp`, the reverse of `smooth`. Renom's edits mix

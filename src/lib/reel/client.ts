@@ -4,7 +4,9 @@ import * as React from "react";
 import { toast } from "sonner";
 import { persistTake } from "@/lib/video/client";
 import type { Take } from "@/lib/media/takes";
-import type { ReelOptions, RenderedVideo, StoredTake, Video } from "@/lib/types";
+import type { AdvisorProfile, ReelOptions, RenderedVideo, StoredTake, Video } from "@/lib/types";
+import type { ReelView } from "./server";
+export type { ReelView } from "./server";
 
 /**
  * The automatic finish, from the browser: save the take, start the job, and
@@ -13,15 +15,16 @@ import type { ReelOptions, RenderedVideo, StoredTake, Video } from "@/lib/types"
 
 export const DEFAULT_REEL: ReelOptions = { edit: "ai", captionsStyle: "auto", trimPauses: true, effects: [] };
 
-export interface ReelView {
-  id: string;
-  status: "working" | "ready" | "failed";
-  stage?: string;
-  stageText: string;
-  error?: string;
-  skipped?: boolean;
-  options: ReelOptions;
-  output?: { id: string; url: string; durationSec: number; sizeBytes?: number; width?: number; height?: number };
+export function newReelOptions(profile: Pick<AdvisorProfile, "motion19">): ReelOptions {
+  return profile.motion19 ? { ...DEFAULT_REEL, motion19: true } : DEFAULT_REEL;
+}
+
+export function useReelConfigured() {
+  const [configured, setConfigured] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    fetch("/api/reel", { cache: "no-store" }).then((r) => r.json()).then((j) => setConfigured(!!j?.configured)).catch(() => setConfigured(null));
+  }, []);
+  return configured;
 }
 
 type Update = (id: string, patch: Partial<Video>) => void;
@@ -51,7 +54,7 @@ export function reelOptionsFor(video: Partial<Pick<Video, "clipOf" | "format">>,
 
 /** Mirrors a job onto the video: its status, and when ready, the finished file as the output. */
 export function applyReel(videoId: string, job: ReelView, update: Update, take?: Pick<StoredTake, "width" | "height">) {
-  const reel = { jobId: job.id, status: job.status, stage: job.stage, error: job.error, options: job.options, startedAt: new Date().toISOString() };
+  const reel = { jobId: job.id, status: job.status, stage: job.stage, error: job.error, options: job.options, motion19Count: job.motion19Count, startedAt: new Date().toISOString() };
   if (job.status !== "ready" || !job.output) return update(videoId, { reel });
   const o = job.output;
   const tall = (o.height ?? take?.height ?? 1920) >= (o.width ?? take?.width ?? 1080);
@@ -71,7 +74,7 @@ export function useReelFollow(video: Video, update: Update) {
       if (!alive || !j?.ok) return;
       const job = j.job as ReelView;
       setStageText(job.stageText);
-      if (job.status === "ready") toast.success("Your video is ready", { description: job.skipped ? undefined : "Edited for you: cuts, captions, motion graphics and sound." });
+      if (job.status === "ready") toast.success("Your video is ready", { description: job.skipped || job.options.motion19 ? undefined : "Edited for you: cuts, captions, motion graphics and sound." });
       if (job.status === "failed") toast.error("The video couldn’t be finished", { description: job.error });
       if (job.status !== "working" || job.stage !== video.reel?.stage) applyReel(video.id, job, update, video.take);
     };

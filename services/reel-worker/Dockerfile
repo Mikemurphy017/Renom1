@@ -26,12 +26,12 @@ ENV HF_HUB_OFFLINE=1
 
 COPY vendor/reel-effects ./vendor/reel-effects
 COPY vendor/motion-graphics ./vendor/motion-graphics
-COPY services/reel-worker/pipeline.py services/reel-worker/planner.py services/reel-worker/server.py services/reel-worker/mograph_engine.py ./
+COPY services/reel-worker/pipeline.py services/reel-worker/planner.py services/reel-worker/server.py services/reel-worker/mograph_engine.py services/reel-worker/motion19.py ./
 # Fail the build if the face models or either engine doesn't load.
 RUN python -c "import cv2, mediapipe, PIL, numpy, faster_whisper; from ai_edge_litert.interpreter import Interpreter; import os; assert os.path.exists('vendor/reel-effects/models/yunet.onnx')" \
  && (cd vendor/reel-effects/scripts && python fx.py --list > /dev/null) \
  && (cd vendor/motion-graphics/scripts && python -c "import mograph, mg_core; assert len(mg_core.STYLES) >= 7") \
- && python -c "import mograph_engine; assert mograph_engine.available(); mograph_engine.system_prompt()"
+ && python -c "import mograph_engine, motion19; assert mograph_engine.available(); mograph_engine.system_prompt()"
 
 RUN useradd -m worker && mkdir -p /data/jobs && chown -R worker /data /app /models
 USER worker

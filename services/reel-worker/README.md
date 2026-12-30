@@ -7,9 +7,33 @@ It wraps [`vendor/reel-effects`](../../vendor/reel-effects) (MIT, see its
 uses FFmpeg, faster-whisper (words), OpenCV YuNet (face) and MediaPipe (the
 person's outline, so effects sit behind their head).
 
+## Motion 19
+
+Send `{"motion19": true, "edit": "ai"}` in the job options. The worker uses
+the trimmed take's word timings even when visible captions are off. The optional
+light edit favors the opening, checklist and close. Explicit manual effects
+and captions-only mode take precedence. A colour grade is compatible.
+
+- `motion19.py` recognizes English phrases for outreach, meeting questions,
+  short lists, action steps, financial topics and qualified amounts. It keeps
+  units and signs together. A phrase with no supported cue can pass untouched.
+- `mograph_engine.py` sends these cues through the existing figure, face and
+  caption checks. Wide shots use overlays. Portrait edits put the speaker
+  above the graphics. The planner uses no external language model or history.
+- Review shows the number of surviving scenes from `metrics.plan` when
+  `metrics.look` is `motion19`. Zero means the edit ran with no eligible graphics.
+  On renderer failure the effects engine can still apply captions and the
+  selected grade. Review reports the unavailable look separately.
+
+From the repository root, run `npm run test:motion19` and
+`python -m unittest discover services/reel-worker/tests` with the worker
+dependencies installed. Deploy the updated worker before enabling the feature
+in the app. An older worker can ignore the new option. The existing worker
+URL and key are sufficient. No migration or new provider is needed.
+
 ## The motion-graphics engine (the AI edit)
 
-Every AI edit (`edit: "ai"` or `"light"`) now goes through the
+The default AI edit (`edit: "ai"` or `"light"`) goes through the
 [`motion-graphics`](../../vendor/motion-graphics) engine first (`mograph_engine.py`):
 
 1. `analyze.py` reads the trimmed take: loudness, sentences, pauses and where the face is.

@@ -17,6 +17,7 @@ from mg_core import *
 from mg_components import *
 import mg_editorial
 import mg_social
+import mg_motion19
 from mg_editorial import SIMULATED
 
 VERSION = "2.0"
@@ -102,6 +103,8 @@ class Ctx:
             return self.place(el.w, el.h, position, offset)
         cands = (["upper", "above-captions", "center", "top"] if self.vertical else
                  ["center-right", "center-left", "top-right", "top-left", "upper", "lower"])
+        if not self.vertical and getattr(el.comp, "prefer_left", False):
+            cands = ["top-left", "top-right", "center-left", "center-right"]
         face = self.face_box_out(a, b)
         best = None
         for i, c in enumerate(cands):

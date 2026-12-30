@@ -65,7 +65,7 @@ CAMERA = {"lean-in", "slow-push", "spotlight", "locked-on", "punch-cut", "zoom-o
 # Effects that take over the whole frame: nothing else (camera or graphic) runs with them.
 FRAME_FX = {"split-headline", "halftone-paper", "cover-star", "pause-point", "dot-reveal", "swipe", "timeline", "red-collage"}
 OPTION_KEYS = {"label", "points", "icon", "accent", "outline", "max", "tag", "pill", "text", "lines", "hl", "issue", "title", "ticks", "sub", "event", "chip", "item", "others", "from", "to", "zoom", "color", "font", "grade", "keywords", "x", "y", "side", "dir", "speed"}
-BANNED = re.compile(r"claude|anthropic|chatgpt|openai|gemini|instagram|tiktok|youtube|linkedin|followers?\b|views?\b|subscribe|guarantee|risk[- ]free|\beffects\b|reels?\b", re.I)
+BANNED = re.compile(r"claude|anthropic|chatgpt|openai|gemini|instagram|tiktok|youtube|linkedin|followers?\b|\bviews?\b|subscribe|guarantee|risk[- ]free|\beffects\b|reels?\b", re.I)
 
 # Every video gets one look, and an advisor's next video gets a different one. A look sets the colour, the
 # caption style, the accent colour, which graphics lead, and how the camera moves.

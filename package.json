@@ -7,6 +7,7 @@
     "build": "node scripts/fetch-asr-model.mjs; next build",
     "start": "next start",
     "lint": "eslint",
+    "test:motion19": "esbuild tests/motion19.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/motion19.test.mjs --log-level=error && node --test .test/motion19.test.mjs",
     "buffer": "node scripts/buffer.mjs",
     "postinstall": "node scripts/fetch-asr-model.mjs || true",
     "test:twin": "esbuild tests/twin.test.ts --bundle --platform=node --format=esm --alias:@=./src --packages=external --outfile=.test/twin.test.mjs --log-level=error && node --test .test/twin.test.mjs",
